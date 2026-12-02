@@ -6,6 +6,8 @@ BetterBitrix для Bitrix24 включает таймер рабочего дн
 
 В версии **2.4.1** [визуальный редактор сообщений](web/README.md) получил палитру, пресеты, управление галереями и перенос скриншота в штатное вложение.
 
+[Техническое задание редактора](docs/BetterBitrix_Editor_TZ_v1.1.docx) описывает план разработки и сценарии приёмки.
+
 Для Windows доступен [BetterBitrix Portable 0.3.4](https://github.com/NIkoloj/betterbitrix/releases/tag/v2.3.4): приложение для трея с включённым .NET 10.0.13. [Инструкция](windows/README.md) · [обновить мост Tampermonkey](https://nikoloj.github.io/betterbitrix/windows/companion/BetterBitrixPortable.user.js).
 
 ## Установка
