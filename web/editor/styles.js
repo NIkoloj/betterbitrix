@@ -33,7 +33,17 @@
     }
     header { border-bottom: 1px solid #e6e9f2; }
     header h2 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -.025em; }
-    .close { font-size: 21px; line-height: 1; padding: 4px 8px; }
+    header > .group { flex: none; align-items: stretch; flex-wrap: nowrap; gap: 8px; }
+    button.close {
+      display: grid; place-items: center; inline-size: 36px; min-block-size: 36px; padding: 0;
+      color: #fff; background: #c43856; border-color: #c43856;
+    }
+    button.close:not(:disabled):hover { background: #a92945; border-color: #a92945; }
+    .close::before, .close::after {
+      content: ""; grid-area: 1 / 1; inline-size: 16px; border-block-start: 2px solid currentColor;
+    }
+    .close::before { transform: rotate(45deg); }
+    .close::after { transform: rotate(-45deg); }
     .center { overflow: auto; min-height: 0; scrollbar-gutter: stable; }
     .bar {
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;

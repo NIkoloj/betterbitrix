@@ -10,6 +10,8 @@
   const dialogId = /^(?:[1-9]\d{0,14}|(?:chat|imol\|)[1-9]\d{0,14})$/;
   const accountId = /^[1-9]\d{0,14}$/;
   const contextAttributes = ['data-dialog-id', 'data-im-dialog-id', 'data-dialogid'];
+  const roomAttributes = ['data-chat-id', 'data-im-chat-id'];
+  const chatScope = '.bx-im-textarea__container, .bx-im-chat-textarea__container, .bx-im-content-chat__textarea';
   const dbName = 'betterbitrix-editor-drafts';
   let database;
 
@@ -30,10 +32,29 @@
     return accountId.test(String(user ?? '')) ? String(user) : null;
   }
 
+  function mountedComponent(vnode, node, component = null) {
+    if (!vnode) return null;
+    if (vnode.el === node) return vnode.component ?? component;
+    if (vnode.el?.nodeType === 1 && !vnode.el.contains(node)) return null;
+    if (vnode.component) return mountedComponent(vnode.component.subTree, node, vnode.component);
+    if (Array.isArray(vnode.children)) {
+      for (const child of vnode.children) {
+        const owner = mountedComponent(child, node, component);
+        if (owner) return owner;
+      }
+    }
+    return null;
+  }
+
   function componentDialog(node) {
     let component;
-    for (let element = node; element && !component; element = element.parentElement) {
+    for (let element = node; element; element = element.parentElement) {
       component = element.__vueParentComponent || element.__vue__;
+      if (!component && element._vnode) {
+        // Vue production builds may omit component references from individual DOM elements.
+        component = mountedComponent(element._vnode, node);
+      }
+      if (component) break;
     }
     for (let count = 0; component && count < 20; count++, component = component.parent || component.$parent) {
       const props = component.props ?? component.$props;
@@ -43,19 +64,22 @@
     return null;
   }
 
-  function context(page, node) {
+  function context(page, node, useUrl = true) {
     const user = account(page);
     if (!user) return null;
-    const owner = node.closest([...contextAttributes, 'data-chat-id'].map(attribute => `[${attribute}]`).join(','));
+    const owner = node.closest([...contextAttributes, ...roomAttributes].map(attribute => `[${attribute}]`).join(','));
     for (const attribute of contextAttributes) {
       const id = owner?.getAttribute(attribute);
       if (dialogId.test(id ?? '')) return `${user}:${id}`;
     }
-    const room = owner?.getAttribute('data-chat-id');
     let view;
     try { view = componentDialog(node); } catch { /* A framework internals lookup is optional. */ }
     if (view) return `${user}:${view}`;
-    if (accountId.test(room ?? '')) return `${user}:room:${room}`;
+    for (const attribute of roomAttributes) {
+      const room = owner?.getAttribute(attribute);
+      if (accountId.test(room ?? '')) return `${user}:room:${room}`;
+    }
+    if (!useUrl) return null;
 
     const url = new URL(page.location.href);
     // URL query parameters can outlive a chat switch in the messenger.
@@ -67,17 +91,32 @@
     return node.matches('textarea') ? node.value : node.innerText;
   }
 
-  function verifyHandoff(page, node, key, base, text, confirmedField) {
-    if ((!key && !confirmedField) || !node.isConnected || context(page, node) !== key || !composers(page.document).includes(node)) {
+  function sendControl(node) {
+    for (let scope = node.closest(chatScope); scope; scope = scope.parentElement?.closest(chatScope)) {
+      if (composers(scope).length !== 1) return null;
+      const controls = [...scope.querySelectorAll('button, [role="button"], [title]')].filter(control => {
+        const label = control.getAttribute('aria-label')?.trim() || control.getAttribute('title')?.trim() || '';
+        return /^(?:отправить(?: сообщение)?|send(?: message)?)(?:\s*\([^)]*\))?$/i.test(label) &&
+          typeof control.click === 'function' && control.getClientRects().length > 0 &&
+          !control.closest('[hidden], [aria-hidden="true"]');
+      });
+      if (controls.length) return controls.length === 1 ? controls[0] : null;
+    }
+    return null;
+  }
+
+  function verifyHandoff(page, node, key, base, text) {
+    if (!node.isConnected || context(page, node) !== key || !composers(page.document).includes(node)) {
       throw Error('Диалог или поле изменились. Откройте редактор из нужного чата или скопируйте BBCode.');
     }
     if (draftText(node) !== base) throw Error('Штатный черновик изменился. Скопируйте BBCode для ручной вставки.');
     if (node.maxLength >= 0 && text.length > node.maxLength) throw Error('Сообщение превышает лимит штатного поля.');
   }
 
-  function handoff(page, node, key, base, text, confirmedField) {
-    verifyHandoff(page, node, key, base, text, confirmedField);
+  function handoff(page, node, key, base, text) {
+    verifyHandoff(page, node, key, base, text);
     node.focus();
+    verifyHandoff(page, node, key, base, text);
     if (node.matches('textarea')) {
       Object.getOwnPropertyDescriptor(page.HTMLTextAreaElement.prototype, 'value').set.call(node, text);
       node.setSelectionRange(text.length, text.length);
@@ -194,6 +233,6 @@
     return stop;
   }
 
-  editorModules.composer = { composers, account, context, draftText, verifyHandoff, handoff,
+  editorModules.composer = { composers, account, context, draftText, sendControl, verifyHandoff, handoff,
     draftStorage, changeDraft, unboundPrefix, unboundDrafts, watchSend };
 })();

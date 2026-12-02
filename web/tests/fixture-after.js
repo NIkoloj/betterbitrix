@@ -23,9 +23,8 @@
   const pictureB = location.origin + '/b.png';
   const cover = location.origin + '/cover.png';
   const uploadedDownload = '/disk/downloadFile/102/?&ncc=1&filename=Screenshot+2026-12-02+163135+%281%29.png';
-  const clipboard = { text: null, image: null };
+  const clipboard = { image: null };
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
-    async writeText(text) { clipboard.text = text; },
     async write(items) { clipboard.image = await items[0].getType('image/png'); }
   } });
   let inputs = 0;
@@ -261,6 +260,22 @@
     native.value = 'Штатный черновик';
     await open();
     check(canvas.textContent === native.value, 'opens existing native draft');
+    const closeButton = root.querySelector('[data-action="close"]');
+    const closeBounds = closeButton.getBoundingClientRect();
+    const settingsButton = root.querySelector('[data-action="settings"]');
+    const settingsBounds = settingsButton.getBoundingClientRect();
+    check(closeButton.getAttribute('aria-label') === 'Закрыть' && closeBounds.top === settingsBounds.top &&
+      closeBounds.height === settingsBounds.height && closeBounds.width >= 36 &&
+      getComputedStyle(closeButton).backgroundColor !== getComputedStyle(settingsButton).backgroundColor,
+      'the close button is accessible, aligned with settings and visibly accented');
+    act('close');
+    check(!modal.open && !sends, 'the close button dismisses the editor without sending');
+    await open();
+    act('source');
+    source.select();
+    check(!root.querySelector('[data-action="copy"]') && !source.hidden && root.activeElement === source &&
+      source.value === native.value && source.selectionStart === 0 && source.selectionEnd === source.value.length,
+      'BBCode remains selectable in its tab without a separate copy button');
     setSource('Важное');
     select(textIn(canvas, 'Важное'), 0, 'Важное'.length);
     act('bold');
@@ -428,10 +443,6 @@
     select(canvas, canvas.childNodes.length);
     fileEvent('drop');
     check(canvas.querySelectorAll('.media-list img').length === 2, 'drop inserts a second local file', canvas.innerHTML);
-    act('copy');
-    act('confirm-text');
-    await waitFor(() => clipboard.text?.includes('Вложения') && !root.querySelector('[data-action=apply]').disabled, 'copy text while images are local');
-    check(!clipboard.text.includes('local-image') && canvas.querySelectorAll('img').length === 2, 'text-only copy preserves both local originals in the draft');
     act('apply');
     check(modal.open && native.value === 'Штатный черновик' && status().includes('Загрузите'), 'unfinished files cannot enter composer', status());
     act('close');
@@ -499,7 +510,9 @@
     act('close');
     delete native.__vueParentComponent;
     await open();
-    check(root.querySelector('button[data-action="apply"]').textContent === 'В текущее поле', 'unknown dialog permits a guarded native handoff');
+    check(root.querySelector('button[data-action="apply"]').textContent === 'В поле чата' &&
+      !status().includes('Идентификатор') && root.querySelector('[data-action=send]').hidden,
+      'unknown dialog offers manual native send without a second transfer confirmation');
     setFolder('');
     setSource('Текст со скриншотом');
     select(textIn(canvas, 'Текст со скриншотом'), 'Текст со скриншотом'.length);
@@ -550,7 +563,7 @@
     selectedDraft.querySelector('[data-action="pick-draft"]').click();
     await waitFor(() => canvas.textContent.includes('Текст со скриншотом') && canvas.querySelector('img'), 'restore unbound text and file');
     act('apply');
-    check(modal.open && inputs === 1, 'unknown chat and local image require explicit handoff');
+    check(modal.open && inputs === 1, 'unresolved local images require choosing an attachment or transferring the text');
     act('native-image');
     await waitFor(() => !modal.open, 'prepared native attachment');
     check(inputs === 2 && native.value.trim() === 'Текст со скриншотом' && clipboard.image?.type === 'image/png' && sends === 0,
@@ -608,6 +621,59 @@
     check(!modal.open && native.value.startsWith('[disk=141]\nТекст со вложением') &&
       requests.filter(request => request.method === 'disk.folder.uploadfile').length === 3 && sends === 0,
       'native attachment transfers to the composer when inline preview is unavailable');
+
+    const section = native.closest('section');
+    const nativeSend = document.querySelector('#native-send');
+    native.parentElement.append(nativeSend);
+    nativeSend.title = 'Отправить сообщение (Enter)';
+    const applyFromEditor = root.querySelector('[data-action=apply]');
+    const sendFromEditor = root.querySelector('[data-action=send]');
+    section.removeAttribute('data-dialog-id');
+    native.value = '';
+    await open();
+    setSource('Перенос без идентификатора');
+    applyFromEditor.click();
+    check(!modal.open && native.value === 'Перенос без идентификатора' && sends === 0,
+      'one click moves text to the original native field even without a dialog id');
+
+    const component = { props: { dialogId: 'chat511' }, subTree: { el: native.parentElement, children: [{ el: native }] } };
+    section._vnode = { el: native.parentElement, component };
+    native.value = '';
+    await open();
+    check(!sendFromEditor.hidden, 'production Vue chat context enables sending from the editor');
+    setSource('Отправка из редактора');
+    nativeSend.disabled = true;
+    native.addEventListener('input', () => queueMicrotask(() => { nativeSend.disabled = false; }), { once: true });
+    let clickedText;
+    nativeSend.addEventListener('click', () => { clickedText = native.value; }, { once: true });
+    sendFromEditor.click();
+    sendFromEditor.click();
+    await waitFor(() => sends === 1, 'single native send after the input update');
+    check(!modal.open && clickedText === 'Отправка из редактора' && sends === 1,
+      'one explicit editor click sends the completed message through the native button');
+    check((await readStoredDraft('72:chat511'))?.handoff === clickedText, 'draft is retained until the send receipt arrives');
+    window.receiveChatMessage({ chatId: 511, dialogId: 'chat511', message: { id: 474, senderId: 72, text: clickedText } });
+    await waitFor(async () => !await readStoredDraft('72:chat511'), 'matching direct send receipt');
+
+    component.props.dialogId = 'chat512';
+    native.value = '';
+    await open();
+    setSource('Сообщение в другой чат');
+    native.addEventListener('input', () => queueMicrotask(() => { component.props.dialogId = 'chat513'; }), { once: true });
+    sendFromEditor.click();
+    await waitFor(() => root.querySelector('.handoff-notice').textContent.includes('Диалог изменился'), 'chat change on the input update');
+    check(sends === 1 && (await readStoredDraft('72:chat512'))?.text === 'Сообщение в другой чат',
+      'switching chats before the native click cancels the send and keeps the original draft');
+
+    component.props.dialogId = 'chat514';
+    native.value = '';
+    await open();
+    setSource('Отправка вручную');
+    nativeSend.disabled = true;
+    sendFromEditor.click();
+    await waitFor(() => root.querySelector('.handoff-notice').textContent.includes('штатной кнопкой'), 'disabled native send falls back to transfer');
+    check(!modal.open && sends === 1 && native.value === 'Отправка вручную',
+      'a disabled native button is left for manual send');
 
     await checkChatImageViewer();
     document.querySelector('#result').textContent = 'PASS\n' + pass.join('\n');

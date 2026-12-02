@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterBitrix
 // @namespace    local.bitrix-eight-hours
-// @version      2.4.9
+// @version      2.4.10
 // @description  Рабочий таймер, созвоны и визуальный редактор сообщений Bitrix.
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @supportURL   https://github.com/NIkoloj/betterbitrix/issues
@@ -1607,6 +1607,8 @@
       const dialogId = /^(?:[1-9]\d{0,14}|(?:chat|imol\|)[1-9]\d{0,14})$/;
       const accountId = /^[1-9]\d{0,14}$/;
       const contextAttributes = ['data-dialog-id', 'data-im-dialog-id', 'data-dialogid'];
+      const roomAttributes = ['data-chat-id', 'data-im-chat-id'];
+      const chatScope = '.bx-im-textarea__container, .bx-im-chat-textarea__container, .bx-im-content-chat__textarea';
       const dbName = 'betterbitrix-editor-drafts';
       let database;
 
@@ -1627,10 +1629,29 @@
         return accountId.test(String(user ?? '')) ? String(user) : null;
       }
 
+      function mountedComponent(vnode, node, component = null) {
+        if (!vnode) return null;
+        if (vnode.el === node) return vnode.component ?? component;
+        if (vnode.el?.nodeType === 1 && !vnode.el.contains(node)) return null;
+        if (vnode.component) return mountedComponent(vnode.component.subTree, node, vnode.component);
+        if (Array.isArray(vnode.children)) {
+          for (const child of vnode.children) {
+            const owner = mountedComponent(child, node, component);
+            if (owner) return owner;
+          }
+        }
+        return null;
+      }
+
       function componentDialog(node) {
         let component;
-        for (let element = node; element && !component; element = element.parentElement) {
+        for (let element = node; element; element = element.parentElement) {
           component = element.__vueParentComponent || element.__vue__;
+          if (!component && element._vnode) {
+            // Vue production builds may omit component references from individual DOM elements.
+            component = mountedComponent(element._vnode, node);
+          }
+          if (component) break;
         }
         for (let count = 0; component && count < 20; count++, component = component.parent || component.$parent) {
           const props = component.props ?? component.$props;
@@ -1640,19 +1661,22 @@
         return null;
       }
 
-      function context(page, node) {
+      function context(page, node, useUrl = true) {
         const user = account(page);
         if (!user) return null;
-        const owner = node.closest([...contextAttributes, 'data-chat-id'].map(attribute => `[${attribute}]`).join(','));
+        const owner = node.closest([...contextAttributes, ...roomAttributes].map(attribute => `[${attribute}]`).join(','));
         for (const attribute of contextAttributes) {
           const id = owner?.getAttribute(attribute);
           if (dialogId.test(id ?? '')) return `${user}:${id}`;
         }
-        const room = owner?.getAttribute('data-chat-id');
         let view;
         try { view = componentDialog(node); } catch { /* A framework internals lookup is optional. */ }
         if (view) return `${user}:${view}`;
-        if (accountId.test(room ?? '')) return `${user}:room:${room}`;
+        for (const attribute of roomAttributes) {
+          const room = owner?.getAttribute(attribute);
+          if (accountId.test(room ?? '')) return `${user}:room:${room}`;
+        }
+        if (!useUrl) return null;
 
         const url = new URL(page.location.href);
         // URL query parameters can outlive a chat switch in the messenger.
@@ -1664,17 +1688,32 @@
         return node.matches('textarea') ? node.value : node.innerText;
       }
 
-      function verifyHandoff(page, node, key, base, text, confirmedField) {
-        if ((!key && !confirmedField) || !node.isConnected || context(page, node) !== key || !composers(page.document).includes(node)) {
+      function sendControl(node) {
+        for (let scope = node.closest(chatScope); scope; scope = scope.parentElement?.closest(chatScope)) {
+          if (composers(scope).length !== 1) return null;
+          const controls = [...scope.querySelectorAll('button, [role="button"], [title]')].filter(control => {
+            const label = control.getAttribute('aria-label')?.trim() || control.getAttribute('title')?.trim() || '';
+            return /^(?:отправить(?: сообщение)?|send(?: message)?)(?:\s*\([^)]*\))?$/i.test(label) &&
+              typeof control.click === 'function' && control.getClientRects().length > 0 &&
+              !control.closest('[hidden], [aria-hidden="true"]');
+          });
+          if (controls.length) return controls.length === 1 ? controls[0] : null;
+        }
+        return null;
+      }
+
+      function verifyHandoff(page, node, key, base, text) {
+        if (!node.isConnected || context(page, node) !== key || !composers(page.document).includes(node)) {
           throw Error('Диалог или поле изменились. Откройте редактор из нужного чата или скопируйте BBCode.');
         }
         if (draftText(node) !== base) throw Error('Штатный черновик изменился. Скопируйте BBCode для ручной вставки.');
         if (node.maxLength >= 0 && text.length > node.maxLength) throw Error('Сообщение превышает лимит штатного поля.');
       }
 
-      function handoff(page, node, key, base, text, confirmedField) {
-        verifyHandoff(page, node, key, base, text, confirmedField);
+      function handoff(page, node, key, base, text) {
+        verifyHandoff(page, node, key, base, text);
         node.focus();
+        verifyHandoff(page, node, key, base, text);
         if (node.matches('textarea')) {
           Object.getOwnPropertyDescriptor(page.HTMLTextAreaElement.prototype, 'value').set.call(node, text);
           node.setSelectionRange(text.length, text.length);
@@ -1791,7 +1830,7 @@
         return stop;
       }
 
-      editorModules.composer = { composers, account, context, draftText, verifyHandoff, handoff,
+      editorModules.composer = { composers, account, context, draftText, sendControl, verifyHandoff, handoff,
         draftStorage, changeDraft, unboundPrefix, unboundDrafts, watchSend };
     })();
 
@@ -1995,7 +2034,17 @@
         }
         header { border-bottom: 1px solid #e6e9f2; }
         header h2 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -.025em; }
-        .close { font-size: 21px; line-height: 1; padding: 4px 8px; }
+        header > .group { flex: none; align-items: stretch; flex-wrap: nowrap; gap: 8px; }
+        button.close {
+          display: grid; place-items: center; inline-size: 36px; min-block-size: 36px; padding: 0;
+          color: #fff; background: #c43856; border-color: #c43856;
+        }
+        button.close:not(:disabled):hover { background: #a92945; border-color: #a92945; }
+        .close::before, .close::after {
+          content: ""; grid-area: 1 / 1; inline-size: 16px; border-block-start: 2px solid currentColor;
+        }
+        .close::before { transform: rotate(45deg); }
+        .close::after { transform: rotate(-45deg); }
         .center { overflow: auto; min-height: 0; scrollbar-gutter: stable; }
         .bar {
           display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
@@ -2222,7 +2271,7 @@
       const settingsToggle = button('Настройки', 'settings');
       settingsToggle.setAttribute('aria-controls', 'editor-settings');
       header.append(element('h2', { id: 'editor-title', textContent: 'Редактор сообщения' }),
-        group(settingsToggle, button('×', 'close', 'close', 'Закрыть')));
+        group(settingsToggle, button('', 'close', 'close', 'Закрыть')));
 
       const center = element('div', { className: 'center' });
       const nav = element('nav', { className: 'bar' });
@@ -2336,18 +2385,17 @@
       canvas.setAttribute('aria-multiline', 'true');
       canvas.setAttribute('aria-placeholder', 'Напишите сообщение или вставьте изображение');
       const source = field('textarea', 'Исходный BBCode', { className: 'source', spellcheck: false, hidden: true });
-      const manualCopy = field('textarea', 'BBCode для копирования', { className: 'source', readOnly: true, hidden: true });
       const previewArea = element('div', { className: 'preview-area', hidden: true });
       const preview = element('div', { className: 'canvas preview' });
       previewArea.append(preview, element('p', { className: 'preview-note', textContent: 'Приблизительный вид. Размер превью и перенос изображений зависят от клиента Битрикс24.' }));
-      workspace.append(canvas, source, previewArea, manualCopy);
+      workspace.append(canvas, source, previewArea);
       center.append(nav, toolbar, paletteBar, urlBar, diskBar, settingsPanel, workspace);
 
       const footer = element('footer');
       const status = element('p', { className: 'status' });
       status.setAttribute('role', 'status');
       const apply = button('В поле чата', 'apply', 'primary');
-      const copy = button('Копировать BBCode', 'copy');
+      const send = button('Отправить', 'send', 'primary');
       const recover = button('Восстановить черновик', 'recover');
       recover.hidden = true;
       const draftPicker = element('details', { className: 'draft-picker' });
@@ -2356,7 +2404,7 @@
       draftList.setAttribute('aria-label', 'Сохранённые черновики');
       draftPicker.append(draftSummary, draftList);
       draftPicker.hidden = true;
-      footer.append(status, group(recover, draftPicker, copy, apply));
+      footer.append(status, group(recover, draftPicker, apply, send));
       frame.append(header, center, delivery, footer);
       dialog.append(frame);
       shadow.append(dialog, handoffNotice);
@@ -2633,6 +2681,9 @@
           'Выберите папку Диска один раз, чтобы загружать изображения для показа в тексте.';
         upload.disabled = uploading;
         apply.disabled = Boolean(uploading || state.transferring);
+        send.hidden = !state.canSend || Boolean(pending.length);
+        send.disabled = apply.disabled;
+        apply.classList.toggle('primary', send.hidden);
       }
 
       function knownAttachments() {
@@ -2662,8 +2713,6 @@
         toolbar.hidden = name !== 'visual';
         source.hidden = name !== 'source';
         previewArea.hidden = name !== 'preview';
-        manualCopy.hidden = true;
-        manualCopy.value = '';
         paletteBar.hidden = true;
         colorToggle.setAttribute('aria-expanded', 'false');
         delivery.hidden = true;
@@ -2696,10 +2745,10 @@
         const account = composer.account(window);
         const prefix = composer.unboundPrefix(account ?? 'session');
         const storageKey = key ?? prefix + crypto.randomUUID();
-        const current = state = { key, storageKey, account, native, launch, files: new Map(), known: new Set(),
+        const canSend = Boolean(key && composer.context(window, native, false) === key && composer.sendControl(native));
+        const current = state = { key, storageKey, account, native, launch, canSend, files: new Map(), known: new Set(),
           mode: 'visual', editMode: 'visual', location: location.href };
         const baseline = composer.draftText(native);
-        apply.textContent = key ? 'В поле чата' : 'В текущее поле';
         handoffNotice.hidden = true;
         let saved;
         const [bound, unbound] = await Promise.allSettled([
@@ -2733,9 +2782,8 @@
         current.history = core.editHistory({ text, cursor: null });
         current.ready = true;
         refreshDraftPicker();
-        say(!key ? 'Идентификатор чата недоступен. Перенос в текущее поле потребует подтверждения.' :
-          current.storageOff ? 'Хранилище браузера недоступно. Черновик живёт до обновления страницы.' :
-          current.base !== baseline ? 'В чате есть другая версия черновика. Доступно копирование BBCode.' :
+        say(current.storageOff ? 'Хранилище браузера недоступно. Черновик живёт до обновления страницы.' :
+          current.base !== baseline ? 'В чате есть другая версия черновика. Код можно скопировать во вкладке BBCode.' :
           saved ? 'Черновик восстановлен.' : '');
         dialog.showModal();
         mode('visual');
@@ -2846,7 +2894,7 @@
           const focused = row?.contains(shadow.activeElement);
           row?.remove();
           updateDraftPickerVisibility();
-          if (focused) (neighbor?.firstElementChild ?? copy).focus();
+          if (focused) (neighbor?.firstElementChild ?? apply).focus();
           say('Черновик удалён.');
         } catch {
           if (state === current) say('Не удалось удалить черновик. Повторите попытку.', true);
@@ -3358,76 +3406,70 @@
         setTimeout(() => { if (handoffNotice.textContent === text) handoffNotice.hidden = true; }, 12000);
       }
 
-      function showDelivery(copy, pending) {
-        state.delivery = copy ? 'copy' : 'apply';
-        const local = pending.length > 0;
+      function showDelivery(pending) {
         const png = pending.length === 1 && pending[0].file.type.toLowerCase() === 'image/png' && typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write;
-        deliveryNote.textContent = local ?
-          (copy ? 'Локальные изображения нельзя перенести в BBCode без ссылки. Можно скопировать текст, сохранив изображения в черновике.' :
-            'Для отправки файла используйте штатное вложение. Для показа прямо в тексте загрузите изображение на Диск.') :
-          'Проверьте открытый диалог. Подтверждение вставит текст в поле, из которого был открыт редактор.';
-        confirmDelivery.textContent = copy ? 'Копировать текст' : local ? 'Перенести текст' : 'Подтвердить перенос';
+        deliveryNote.textContent = 'Для отправки файла используйте штатное вложение. Для показа прямо в тексте загрузите изображение на Диск.';
         const text = core.serializeMedia(value(), knownAttachments(), origin, state.known, true);
-        confirmDelivery.disabled = !text.trim() && (copy || Boolean(png));
-        nativeImage.hidden = copy || !png;
-        delivery.querySelector('[data-action=disk-options]').hidden = !local;
+        confirmDelivery.disabled = !text.trim() && Boolean(png);
+        nativeImage.hidden = !png;
         deliveryDownloads.replaceChildren(...pending.map(item => element('a', { textContent: item.file.name, href: item.objectUrl, download: item.file.name })));
         delivery.hidden = false;
         (nativeImage.hidden ? confirmDelivery : nativeImage).focus();
-        say(local ? 'Загрузите изображения или выберите способ переноса.' : '');
+        say('Загрузите изображения или выберите способ переноса.');
       }
 
-      async function transfer(copy, confirm = false, attach = false) {
+      async function transfer(confirm = false, attach = false, sendNow = false) {
         const current = state;
         if (current.transferring) return;
-        if (!copy && usedFiles(value()).some(id => uploadJobs.has(id))) {
+        if (usedFiles(value()).some(id => uploadJobs.has(id))) {
           say('Диск ещё готовит ссылки. Можно закрыть редактор и вернуться к черновику.');
           return;
         }
         let primaryNotice = 'Черновик перенесён. Отправьте его штатной кнопкой Битрикс24.';
         try {
           const pending = usedFiles(value()).map(id => current.files.get(id)).filter(local => !local.view);
-          if (!confirm && (pending.length || (!copy && !current.key))) {
-            showDelivery(copy, pending);
+          if (!confirm && pending.length) {
+            showDelivery(pending);
             return;
           }
           const text = core.outgoing(value(), knownAttachments(), origin, state.known, confirm);
-          if (!text.trim() && (copy || (!current.base && !attach && !pending.length))) throw Error('Введите текст или добавьте изображение.');
+          if (!text.trim() && (sendNow || (!current.base && !attach && !pending.length))) throw Error('Введите текст или добавьте изображение.');
           current.transferring = true;
           update();
-          if (copy) {
-            try {
-              await navigator.clipboard.writeText(text);
-              if (state === current) { delivery.hidden = true; say('BBCode скопирован.'); }
-            } catch {
-              if (state !== current) return;
-              // Keep the draft and expose the outgoing text when clipboard writes are restricted.
-              manualCopy.hidden = false;
-              manualCopy.value = text;
-              manualCopy.focus();
-              manualCopy.select();
-              say('Нажмите Ctrl+C, чтобы скопировать BBCode.');
+          if (composer.account(window) !== current.account || location.href !== current.location) throw Error('Диалог изменился. Откройте редактор из нужного чата.');
+          composer.verifyHandoff(window, current.native, current.key, current.base, text);
+          if (attach) {
+            const [image] = pending;
+            try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': image.file })]); }
+            catch { throw Error('Браузер не записал изображение в буфер. Скачайте оригинал и добавьте его скрепкой в чате.'); }
+            if (state !== current) return;
+            primaryNotice = 'Изображение в буфере. Нажмите Ctrl+V в поле чата и проверьте подпись в окне вложения.';
+          } else if (pending.length) primaryNotice = 'Добавьте скачанные оригиналы через скрепку в чате. Они сохранены в редакторе.';
+          if (composer.account(window) !== current.account || location.href !== current.location) throw Error('Диалог изменился. Откройте редактор из нужного чата.');
+          // A modal makes the native composer inert until it closes.
+          dialog.close();
+          try { composer.handoff(window, current.native, current.key, current.base, text); }
+          catch (error) { dialog.showModal(); throw error; }
+          current.handoff = text;
+          if (!pending.length) trackHandoff(current, text);
+          close(true);
+          if (sendNow && current.canSend) {
+            // Let the native composer apply its input update before resolving the send control again.
+            await new Promise(resolve => setTimeout(resolve, 0));
+            if (state) return;
+            if (location.href !== current.location || composer.context(window, current.native, false) !== current.key ||
+              !composer.composers(document).includes(current.native)) {
+              notice('Диалог изменился. Черновик остался в редакторе.');
+              return;
             }
-          } else {
-            if (composer.account(window) !== current.account || location.href !== current.location) throw Error('Диалог изменился. Откройте редактор из нужного чата.');
-            composer.verifyHandoff(window, current.native, current.key, current.base, text, confirm);
-            if (attach) {
-              const [image] = pending;
-              try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': image.file })]); }
-              catch { throw Error('Браузер не записал изображение в буфер. Скачайте оригинал и добавьте его скрепкой в чате.'); }
-              if (state !== current) return;
-              primaryNotice = 'Изображение в буфере. Нажмите Ctrl+V в поле чата и проверьте подпись в окне вложения.';
-            } else if (pending.length) primaryNotice = 'Добавьте скачанные оригиналы через скрепку в чате. Они сохранены в редакторе.';
-            if (composer.account(window) !== current.account || location.href !== current.location) throw Error('Диалог изменился. Откройте редактор из нужного чата.');
-            // A modal makes the native composer inert until it closes.
-            dialog.close();
-            try { composer.handoff(window, current.native, current.key, current.base, text, confirm); }
-            catch (error) { dialog.showModal(); throw error; }
-            current.handoff = text;
-            if (!pending.length) trackHandoff(current, text);
-            close(true);
-            notice(primaryNotice);
+            const control = composer.sendControl(current.native);
+            if (control && !control.closest(':disabled, [disabled], [aria-disabled="true"], [inert]') &&
+              composer.draftText(current.native) === text) {
+              control.click();
+              return;
+            }
           }
+          notice(primaryNotice);
         } catch (error) { if (state === current) say(error.message, true); }
         finally {
           current.transferring = false;
@@ -3491,12 +3533,12 @@
             }
             break;
           }
-          case 'apply': void transfer(false); break;
-          case 'copy': void transfer(true); break;
+          case 'apply': void transfer(); break;
+          case 'send': if (!send.hidden) void transfer(false, false, true); break;
           case 'pick-draft': void pickDraft(control.closest('.draft-row').dataset.id); break;
           case 'delete-draft': void deleteDraft(control.closest('.draft-row').dataset.id); break;
-          case 'confirm-text': void transfer(state.delivery === 'copy', true); break;
-          case 'native-image': void transfer(false, true, true); break;
+          case 'confirm-text': void transfer(true); break;
+          case 'native-image': void transfer(true, true); break;
           case 'disk-options':
             state.diskOptions = true;
             if (diskBar.hidden) {
