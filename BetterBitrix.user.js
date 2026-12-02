@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterBitrix
 // @namespace    local.bitrix-eight-hours
-// @version      2.4.5
+// @version      2.4.6
 // @description  Рабочий таймер, созвоны и визуальный редактор сообщений Bitrix.
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @supportURL   https://github.com/NIkoloj/betterbitrix/issues
@@ -1350,6 +1350,7 @@
 
       const core = typeof window === 'undefined' ? require('./core.js') : editorModules.core;
       const validId = value => /^[1-9]\d{0,14}$/.test(String(value ?? ''));
+      const viewPath = /^\/disk\/(?:showFile|downloadFile)\/([1-9]\d{0,14})\/?$/i;
       const viewParams = /^(?:ncc|filename|signature|ts|width|height|exact)$/i;
       const linkRevision = 3;
       let restClient;
@@ -1399,12 +1400,18 @@
         });
       }
 
-      function viewUrl(value, id, origin) {
+      function portalView(value, origin) {
         const href = core.safeUrl(value, origin);
-        if (!href || !validId(id)) return null;
+        if (!href) return null;
         const url = new URL(href);
-        return url.origin === origin && !url.hash && new RegExp(`^/disk/(?:showFile|downloadFile)/${id}/?$`, 'i').test(url.pathname) &&
-          [...url.searchParams.keys()].every(key => viewParams.test(key)) ? href : null;
+        const id = viewPath.exec(url.pathname)?.[1];
+        return id && url.origin === origin && !url.hash && [...url.searchParams.keys()].every(key => viewParams.test(key))
+          ? { url, id } : null;
+      }
+
+      function viewUrl(value, id, origin) {
+        const file = portalView(value, origin);
+        return file?.id === String(id) ? file.url.href : null;
       }
 
       function fileName(file) {
@@ -1493,9 +1500,68 @@
         return { id, name: fileName(result), urls: suppliedViews(result, id, origin) };
       }
 
-      const api = { upload, resolveView, probeImage, viewUrl, validId, sessionRest, linkRevision };
+      const api = { upload, resolveView, probeImage, portalView, viewUrl, validId, sessionRest, linkRevision };
       if (typeof window === 'undefined') module.exports = api;
       else editorModules.disk = api;
+    })();
+
+    (() => {
+      'use strict';
+
+      const { core, disk } = editorModules;
+      const origin = location.origin;
+      const chatMessage = '[data-message-id], [data-im-message-id], [class*="bx-im-message-"], .bx-messenger-message';
+      const nativeMedia = '[data-viewer], [class*="bx-im-elements-media-gallery"], [contenteditable="true"]';
+
+      function imageFile(image, link) {
+        const src = image.currentSrc || image.src;
+        const source = disk.portalView(src, origin);
+        if (!link) return source;
+
+        const file = disk.portalView(link.href, origin);
+        if (!file) return null;
+        if (source) return source.id === file.id ? file : null;
+
+        // Bitrix can render a cached preview of a Disk image behind the original link.
+        const preview = core.safeUrl(src, origin);
+        return !link.textContent.trim() && preview && new URL(preview).origin === origin &&
+          core.mediaLine(file.url.href, origin) ? file : null;
+      }
+
+      function openViewer(file) {
+        try {
+          const viewer = window.BX?.UI?.Viewer?.Instance;
+          if (typeof viewer?.openByNode !== 'function') return false;
+          // Use a dedicated node so the chat link keeps its normal navigation and context menu.
+          const item = document.createElement('span');
+          const filename = file.url.searchParams.get('filename') ?? '';
+          item.hidden = true;
+          item.dataset.viewer = '';
+          item.dataset.viewerType = 'image';
+          item.dataset.viewerResized = '';
+          item.dataset.src = file.url.href;
+          item.dataset.title = /^[^<>&"'\u0000-\u001f\u007f]{1,255}$/u.test(filename) ? filename : 'Изображение с Диска';
+          document.body.append(item);
+          try { return viewer.openByNode(item) !== false; }
+          finally { item.remove(); }
+        } catch { return false; }
+      }
+
+      document.addEventListener('click', event => {
+        if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const target = event.target;
+        if (!(target instanceof Element) || !target.closest(chatMessage) || target.closest(nativeMedia)) return;
+        const link = target.closest('a[href]');
+        const image = target.matches('img') ? target : event.detail === 0 && link === target && !link.textContent.trim()
+          ? link.querySelector('img') : null;
+        if (!image || image.closest(nativeMedia)) return;
+
+        const file = imageFile(image, link);
+        if (file && openViewer(file)) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }, true);
     })();
 
     (() => {

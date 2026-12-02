@@ -1,8 +1,9 @@
 BetterBitrix userscript
-Version: 2.4.5
+Version: 2.4.6
 
 Included:
 - visual chat message editor with BBCode, preview, image rows and local drafts;
+- native in-chat viewer for inline Disk images in the browser running BetterBitrix;
 - BetterBitrix name in Tampermonkey and the main panel header;
 - icon-only gear button opens and closes settings;
 - automatic updates through GitHub Pages and Tampermonkey metadata URLs;

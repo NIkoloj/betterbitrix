@@ -22,6 +22,7 @@
   const pictureA = location.origin + '/a.png';
   const pictureB = location.origin + '/b.png';
   const cover = location.origin + '/cover.png';
+  const uploadedDownload = '/disk/downloadFile/102/?&ncc=1&filename=Screenshot+2026-12-02+163135+%281%29.png';
   const clipboard = { text: null, image: null };
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
     async writeText(text) { clipboard.text = text; },
@@ -93,6 +94,82 @@
       : new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true, clientX: -5, clientY: -5 });
     canvas.dispatchEvent(event);
     check(event.defaultPrevented, kind + ' file handled');
+  }
+  async function checkChatImageViewer() {
+    const body = document.createElement('div');
+    body.className = 'bx-im-message-default__content';
+    const file = location.origin + uploadedDownload;
+    const photo = document.createElement('img');
+    photo.src = file;
+    const link = document.createElement('a');
+    link.href = file;
+    link.target = '_blank';
+    link.append(photo);
+    body.append(link);
+    document.querySelector('section').append(body);
+    await waitFor(() => photo.currentSrc === file && photo.naturalWidth, 'inline Disk image renders');
+
+    const opened = [];
+    function openByNode(node) {
+      check(node.isConnected && node.dataset.viewer === '' && node.dataset.viewerType === 'image' &&
+        node.dataset.viewerResized === '', 'native viewer receives a connected image item');
+      opened.push({ ...node.dataset });
+    }
+    BX.UI = { Viewer: { Instance: { openByNode } } };
+
+    function keptNative(target, options = {}) {
+      let native = false;
+      function stopNavigation(event) {
+        native = !event.defaultPrevented;
+        event.preventDefault();
+      }
+      target.addEventListener('click', stopNavigation, { once: true });
+      target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, ...options }));
+      target.removeEventListener('click', stopNavigation);
+      return native;
+    }
+
+    check(!keptNative(photo) && opened[0]?.src === file && opened[0]?.title === 'Screenshot 2026-12-02 163135 (1).png',
+      'an inline Disk image opens with the exact message URL');
+    check(link.href === file && link.target === '_blank' && !document.querySelector('[data-viewer]'),
+      'opening the viewer preserves the original message link and removes the temporary item');
+    check(!keptNative(link, { detail: 0 }) && opened.length === 2, 'keyboard activation opens the inline image');
+    check(keptNative(photo, { ctrlKey: true }) && keptNative(photo, { button: 1 }) && opened.length === 2,
+      'modified and middle clicks keep normal navigation');
+
+    link.dataset.viewer = '';
+    check(keptNative(photo) && opened.length === 2, 'a native attachment keeps its original click handler');
+    delete link.dataset.viewer;
+    link.href = file + '&token=fixture';
+    check(keptNative(photo) && opened.length === 2, 'links with credential parameters are not passed to the viewer');
+    link.href = 'https://outside.invalid' + new URL(file).pathname;
+    check(keptNative(photo) && opened.length === 2, 'cross-origin links are never intercepted');
+    link.href = file.replace('/102/', '/104/');
+    check(keptNative(photo) && opened.length === 2, 'a link to a different file keeps normal navigation');
+    link.href = file;
+    link.insertAdjacentText('beforeend', 'Скачать оригинал');
+    check(keptNative(link, { detail: 0 }) && opened.length === 2, 'keyboard activation of a text link keeps normal navigation');
+    link.lastChild.remove();
+
+    BX.UI.Viewer.Instance.openByNode = () => { throw Error('Fixture viewer unavailable'); };
+    check(keptNative(photo) && !document.querySelector('[data-viewer]'),
+      'a viewer error preserves the default action and removes the temporary item');
+    delete BX.UI;
+    check(keptNative(photo) && opened.length === 2, 'a missing native viewer leaves the original link active');
+
+    BX.UI = { Viewer: { Instance: { openByNode } } };
+    photo.src = pictureA;
+    await waitFor(() => photo.currentSrc === pictureA && photo.naturalWidth, 'cached inline image renders');
+    check(!keptNative(photo) && opened.at(-1)?.src === file, 'a cached inline image opens the original Disk URL');
+    photo.src = file;
+    body.replaceChildren(photo);
+    await waitFor(() => photo.currentSrc === file && photo.naturalWidth, 'bare inline image renders');
+    check(!keptNative(photo) && opened.at(-1)?.src === file && opened.length === 4,
+      'a bare inline image can also open in the native viewer');
+    body.className = '';
+    check(keptNative(photo) && opened.length === 4, 'Disk images outside the message list are unaffected');
+    body.remove();
+    delete BX.UI;
   }
   function choose(label, option) {
     const picker = root.querySelector(`select[aria-label="${label}"]`);
@@ -330,7 +407,6 @@
     await waitFor(() => !canvas.querySelector('button[data-action=resolve]') && !root.querySelector('[data-action=apply]').disabled, 'disk links resolve automatically');
     check(requests.length === 2 && requests.every(request => request.method === 'disk.folder.uploadfile'), 'each image is uploaded once across reopening');
     const diskText = read();
-    const uploadedDownload = '/disk/downloadFile/102/?&ncc=1&filename=Screenshot+2026-12-02+163135+%281%29.png';
     check(diskText.includes('/disk/showFile/101/?signature=fixture') &&
       diskText.includes(uploadedDownload) && !diskText.includes('local-image'),
       'both links are visible in BBCode without manual entry', diskText);
@@ -457,6 +533,7 @@
       requests.filter(request => request.method === 'disk.folder.uploadfile').length === 3 && sends === 0,
       'native attachment transfers to the composer when inline preview is unavailable');
 
+    await checkChatImageViewer();
     document.querySelector('#result').textContent = 'PASS\n' + pass.join('\n');
   } catch (error) {
     document.querySelector('#result').textContent = 'FAIL\n' + error.stack + '\n' + canvas.innerHTML + '\n' + pass.join('\n');

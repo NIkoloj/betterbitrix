@@ -3,6 +3,7 @@
 
   const core = typeof window === 'undefined' ? require('./core.js') : editorModules.core;
   const validId = value => /^[1-9]\d{0,14}$/.test(String(value ?? ''));
+  const viewPath = /^\/disk\/(?:showFile|downloadFile)\/([1-9]\d{0,14})\/?$/i;
   const viewParams = /^(?:ncc|filename|signature|ts|width|height|exact)$/i;
   const linkRevision = 3;
   let restClient;
@@ -52,12 +53,18 @@
     });
   }
 
-  function viewUrl(value, id, origin) {
+  function portalView(value, origin) {
     const href = core.safeUrl(value, origin);
-    if (!href || !validId(id)) return null;
+    if (!href) return null;
     const url = new URL(href);
-    return url.origin === origin && !url.hash && new RegExp(`^/disk/(?:showFile|downloadFile)/${id}/?$`, 'i').test(url.pathname) &&
-      [...url.searchParams.keys()].every(key => viewParams.test(key)) ? href : null;
+    const id = viewPath.exec(url.pathname)?.[1];
+    return id && url.origin === origin && !url.hash && [...url.searchParams.keys()].every(key => viewParams.test(key))
+      ? { url, id } : null;
+  }
+
+  function viewUrl(value, id, origin) {
+    const file = portalView(value, origin);
+    return file?.id === String(id) ? file.url.href : null;
   }
 
   function fileName(file) {
@@ -146,7 +153,7 @@
     return { id, name: fileName(result), urls: suppliedViews(result, id, origin) };
   }
 
-  const api = { upload, resolveView, probeImage, viewUrl, validId, sessionRest, linkRevision };
+  const api = { upload, resolveView, probeImage, portalView, viewUrl, validId, sessionRest, linkRevision };
   if (typeof window === 'undefined') module.exports = api;
   else editorModules.disk = api;
 })();
