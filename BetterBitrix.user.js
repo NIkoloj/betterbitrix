@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterBitrix
 // @namespace    local.bitrix-eight-hours
-// @version      2.4.6
+// @version      2.4.7
 // @description  Рабочий таймер, созвоны и визуальный редактор сообщений Bitrix.
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @supportURL   https://github.com/NIkoloj/betterbitrix/issues
@@ -1510,7 +1510,7 @@
 
       const { core, disk } = editorModules;
       const origin = location.origin;
-      const chatMessage = '[data-message-id], [data-im-message-id], [class*="bx-im-message-"], .bx-messenger-message';
+      const chatMessage = '[data-message-id], [data-im-message-id], [class*="bx-im-message-"], [class*="bx-im-elements-message"], .bx-messenger-message';
       const nativeMedia = '[data-viewer], [class*="bx-im-elements-media-gallery"], [contenteditable="true"]';
 
       function imageFile(image, link) {
@@ -1523,43 +1523,60 @@
         if (source) return source.id === file.id ? file : null;
 
         // Bitrix can render a cached preview of a Disk image behind the original link.
-        const preview = core.safeUrl(src, origin);
-        return !link.textContent.trim() && preview && new URL(preview).origin === origin &&
-          core.mediaLine(file.url.href, origin) ? file : null;
+        return !link.textContent.trim() && core.mediaLine(file.url.href, origin) ? file : null;
       }
 
-      function openViewer(file) {
+      function markViewer(item, file) {
+        const filename = file.url.searchParams.get('filename') ?? '';
+        const attributes = {
+          'data-viewer': '',
+          'data-viewer-type': 'image',
+          'data-viewer-resized': '',
+          'data-src': file.url.href,
+          'data-title': /^[^<>&"'\u0000-\u001f\u007f]{1,255}$/u.test(filename) ? filename : 'Изображение с Диска'
+        };
+        const previous = Object.entries(attributes).map(([name, value]) => {
+          const old = item.getAttribute(name);
+          item.setAttribute(name, value);
+          return [name, old];
+        });
+        return () => {
+          for (const [name, old] of previous) {
+            if (item.getAttribute(name) !== attributes[name]) continue;
+            if (old === null) item.removeAttribute(name);
+            else item.setAttribute(name, old);
+          }
+        };
+      }
+
+      function openViewer(item) {
         try {
           const viewer = window.BX?.UI?.Viewer?.Instance;
-          if (typeof viewer?.openByNode !== 'function') return false;
-          // Use a dedicated node so the chat link keeps its normal navigation and context menu.
-          const item = document.createElement('span');
-          const filename = file.url.searchParams.get('filename') ?? '';
-          item.hidden = true;
-          item.dataset.viewer = '';
-          item.dataset.viewerType = 'image';
-          item.dataset.viewerResized = '';
-          item.dataset.src = file.url.href;
-          item.dataset.title = /^[^<>&"'\u0000-\u001f\u007f]{1,255}$/u.test(filename) ? filename : 'Изображение с Диска';
-          document.body.append(item);
-          try { return viewer.openByNode(item) !== false; }
-          finally { item.remove(); }
+          return typeof viewer?.openByNode === 'function' && viewer.openByNode(item) !== false;
         } catch { return false; }
       }
 
       document.addEventListener('click', event => {
-        if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (!event.cancelable || event.defaultPrevented || event.button !== 0 ||
+          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         const target = event.target;
         if (!(target instanceof Element) || !target.closest(chatMessage) || target.closest(nativeMedia)) return;
         const link = target.closest('a[href]');
-        const image = target.matches('img') ? target : event.detail === 0 && link === target && !link.textContent.trim()
-          ? link.querySelector('img') : null;
+        const image = target.matches('img') ? target : link && !link.textContent.trim() ? link.querySelector('img') : null;
         if (!image || image.closest(nativeMedia)) return;
 
         const file = imageFile(image, link);
-        if (file && openViewer(file)) {
+        if (!file) return;
+
+        // The native click handler can also use this markup on portals without openByNode.
+        const item = link ?? image;
+        const restore = markViewer(item, file);
+        if (openViewer(item)) {
           event.preventDefault();
           event.stopPropagation();
+          restore();
+        } else {
+          setTimeout(restore, 0);
         }
       }, true);
     })();

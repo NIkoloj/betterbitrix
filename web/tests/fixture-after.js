@@ -111,28 +111,30 @@
 
     const opened = [];
     function openByNode(node) {
-      check(node.isConnected && node.dataset.viewer === '' && node.dataset.viewerType === 'image' &&
-        node.dataset.viewerResized === '', 'native viewer receives a connected image item');
+      check((node === link || node === photo) && node.dataset.viewer === '' && node.dataset.viewerType === 'image' &&
+        node.dataset.viewerResized === '', 'native viewer receives the original message element');
       opened.push({ ...node.dataset });
     }
     BX.UI = { Viewer: { Instance: { openByNode } } };
 
     function keptNative(target, options = {}) {
       let native = false;
+      const click = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, ...options });
       function stopNavigation(event) {
+        if (event !== click) return;
         native = !event.defaultPrevented;
         event.preventDefault();
       }
-      target.addEventListener('click', stopNavigation, { once: true });
-      target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, ...options }));
-      target.removeEventListener('click', stopNavigation);
+      window.addEventListener('click', stopNavigation, { once: true });
+      target.dispatchEvent(click);
+      window.removeEventListener('click', stopNavigation);
       return native;
     }
 
     check(!keptNative(photo) && opened[0]?.src === file && opened[0]?.title === 'Screenshot 2026-12-02 163135 (1).png',
       'an inline Disk image opens with the exact message URL');
     check(link.href === file && link.target === '_blank' && !document.querySelector('[data-viewer]'),
-      'opening the viewer preserves the original message link and removes the temporary item');
+      'opening the viewer preserves the original message link and removes the temporary markup');
     check(!keptNative(link, { detail: 0 }) && opened.length === 2, 'keyboard activation opens the inline image');
     check(keptNative(photo, { ctrlKey: true }) && keptNative(photo, { button: 1 }) && opened.length === 2,
       'modified and middle clicks keep normal navigation');
@@ -152,10 +154,28 @@
     link.lastChild.remove();
 
     BX.UI.Viewer.Instance.openByNode = () => { throw Error('Fixture viewer unavailable'); };
-    check(keptNative(photo) && !document.querySelector('[data-viewer]'),
-      'a viewer error preserves the default action and removes the temporary item');
+    check(keptNative(photo), 'a viewer error preserves the default action');
+    await waitFor(() => !link.hasAttribute('data-viewer'), 'remove markup after a viewer error');
     delete BX.UI;
-    check(keptNative(photo) && opened.length === 2, 'a missing native viewer leaves the original link active');
+
+    const overlay = document.createElement('span');
+    link.append(overlay);
+    let delegated;
+    function nativeClick(event) {
+      const item = event.target.closest('[data-viewer]');
+      if (!item) return;
+      delegated = item.dataset.src;
+      event.preventDefault();
+    }
+    document.addEventListener('click', nativeClick);
+    check(!keptNative(overlay) && delegated === file && opened.length === 2,
+      'a click on the image overlay reaches the delegated Bitrix viewer without openByNode');
+    document.removeEventListener('click', nativeClick);
+    overlay.remove();
+    await waitFor(() => !link.hasAttribute('data-viewer'), 'remove markup after delegated handling');
+    check(keptNative(photo) && opened.length === 2 && link.href === file && link.target === '_blank',
+      'without a viewer the original link stays active');
+    await waitFor(() => !link.hasAttribute('data-viewer'), 'remove markup after native navigation');
 
     BX.UI = { Viewer: { Instance: { openByNode } } };
     photo.src = pictureA;
