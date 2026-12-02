@@ -18,7 +18,10 @@ window.BX = {
   rest: {
     callMethod(method, params, callback) {
       requests.push({ method, params });
-      callback({ data: () => ({ uploadUrl: '/rest/upload.json?auth=fixture', field: 'file' }) });
+      const result = method === 'disk.file.get'
+        ? { ID: params.id, NAME: params.id === 140 ? 'Saved screenshot.png' : 'capture.png', DOWNLOAD_URL: '/rest/download.json?token=fixture' }
+        : { uploadUrl: '/rest/upload.json?auth=fixture', field: 'file' };
+      callback({ data: () => result });
     }
   }
 };

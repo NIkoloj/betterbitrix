@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterBitrix
 // @namespace    local.bitrix-eight-hours
-// @version      2.4.4
+// @version      2.4.5
 // @description  Рабочий таймер, созвоны и визуальный редактор сообщений Bitrix.
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @supportURL   https://github.com/NIkoloj/betterbitrix/issues
@@ -1350,9 +1350,8 @@
 
       const core = typeof window === 'undefined' ? require('./core.js') : editorModules.core;
       const validId = value => /^[1-9]\d{0,14}$/.test(String(value ?? ''));
-      const imageMime = /^image\/(?:png|jpe?g|gif|webp|avif|bmp|x-ms-bmp)(?:\s*;|$)/i;
-      const binaryMime = /^(?:(?:application|binary)\/octet-stream|application\/(?:x-download|download|force-download))(?:\s*;|$)/i;
-      const linkRevision = 2;
+      const viewParams = /^(?:ncc|filename|signature|ts|width|height|exact)$/i;
+      const linkRevision = 3;
       let restClient;
 
       function loadRest(page) {
@@ -1404,57 +1403,64 @@
         const href = core.safeUrl(value, origin);
         if (!href || !validId(id)) return null;
         const url = new URL(href);
-        return url.origin === origin && new RegExp(`^/disk/(?:showFile|downloadFile)/${id}/?$`, 'i').test(url.pathname) &&
-          ![...url.searchParams.keys()].some(key => /^(?:token|key|password)$/i.test(key)) ? href : null;
+        return url.origin === origin && !url.hash && new RegExp(`^/disk/(?:showFile|downloadFile)/${id}/?$`, 'i').test(url.pathname) &&
+          [...url.searchParams.keys()].every(key => viewParams.test(key)) ? href : null;
       }
 
-      function imageHeader(bytes) {
-        const text = new TextDecoder('latin1').decode(bytes);
-        return (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) ||
-          (bytes[0] === 0x89 && text.slice(1, 8) === 'PNG\r\n\x1a\n') || text.startsWith('GIF87a') || text.startsWith('GIF89a') ||
-          (text.startsWith('RIFF') && text.slice(8, 12) === 'WEBP') ||
-          (text.slice(4, 8) === 'ftyp' && /^(?:avif|avis)$/.test(text.slice(8, 12))) ||
-          (bytes.length >= 14 && text.startsWith('BM') && bytes.slice(6, 10).every(byte => byte === 0));
+      function fileName(file) {
+        const name = file?.NAME;
+        return typeof name === 'string' && name.trim() && name.length <= 255 && !/[/\\\u0000-\u001f]/u.test(name) ? name : null;
       }
 
-      async function checkRange(response) {
-        const type = response.headers.get('Content-Type') ?? '';
-        const reader = response.body?.getReader();
-        try {
-          if (!response.ok) return false;
-          if (imageMime.test(type)) return true;
-          if (!reader || (type && !binaryMime.test(type))) return false;
-          const sample = new Uint8Array(16);
-          let copied = 0;
-          while (copied < sample.length) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            const chunk = value.subarray(0, sample.length - copied);
-            sample.set(chunk, copied);
-            copied += chunk.length;
-          }
-          return imageHeader(sample.subarray(0, copied));
-        } finally { void reader?.cancel().catch(() => {}); }
+      function suppliedViews(file, id, origin) {
+        return [file?.urlDownload, file?.URL_DOWNLOAD, file?.DOWNLOAD_URL, file?.urlShow, file?.URL_SHOW, file?.urlPreview, file?.URL_PREVIEW]
+          .map(value => viewUrl(value, id, origin)).filter(Boolean);
       }
 
-      async function resolveView(id, filename, origin, fetch) {
+      function viewerViews(id, name, origin) {
+        if (!name) return [];
+        const query = new URLSearchParams({ ncc: '1', filename: name });
+        return ['downloadFile', 'showFile'].map(action => `${origin}/disk/${action}/${id}/?&${query}`);
+      }
+
+      function probeImage(page, url) {
+        return new Promise(resolve => {
+          const image = new page.Image();
+          const finish = loaded => {
+            clearTimeout(timeout);
+            image.onload = image.onerror = null;
+            if (!loaded) image.removeAttribute('src');
+            resolve(loaded);
+          };
+          const timeout = setTimeout(() => finish(false), 7000);
+          image.onload = () => finish(image.naturalWidth > 0 && image.naturalHeight > 0);
+          image.onerror = () => finish(false);
+          image.referrerPolicy = 'same-origin';
+          image.src = url;
+        });
+      }
+
+      async function resolveView(id, { origin, uploaded, localName, call, loadImage }) {
         if (!validId(id)) return null;
-        // Both URLs are browser-session endpoints exposed by Disk, separate from tokenized REST downloads.
-        for (const action of ['showFile', 'downloadFile']) {
-          const url = new URL(`/disk/${action}/${id}/`, origin);
-          url.searchParams.set('ncc', '1');
-          if (filename) url.searchParams.set('filename', filename);
-          const options = { credentials: 'same-origin', redirect: 'error', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(7000) };
-          try {
-            const head = await fetch(url.href, { ...options, method: 'HEAD' });
-            if (head.ok && imageMime.test(head.headers.get('Content-Type') ?? '')) return url.href;
-          } catch { /* Some portal configurations disallow HEAD. */ }
-          try {
-            const response = await fetch(url.href, { ...options, method: 'GET', headers: { Range: 'bytes=0-63' } });
-            if (await checkRange(response)) return url.href;
-          } catch { /* A login redirect or unreadable response is not a usable inline URL. */ }
+        const attempted = new Set();
+        const firstLoaded = async urls => {
+          for (const url of urls) {
+            if (attempted.has(url)) continue;
+            attempted.add(url);
+            if (await loadImage(url)) return url;
+          }
+          return null;
+        };
+        const immediate = await firstLoaded([...(uploaded?.urls ?? []), ...viewerViews(id, fileName({ NAME: uploaded?.name }), origin)]);
+        if (immediate) return immediate;
+
+        let metadata;
+        try { metadata = await call('disk.file.get', { id: Number(id) }); } catch { /* The session may not support the read method. */ }
+        if (String(metadata?.ID ?? '') === String(id)) {
+          const native = await firstLoaded([...suppliedViews(metadata, id, origin), ...viewerViews(id, fileName(metadata), origin)]);
+          if (native) return native;
         }
-        return null;
+        return firstLoaded(viewerViews(id, fileName({ NAME: localName }), origin));
       }
 
       async function upload(file, folderId, { origin, call, fetch, beforePost }) {
@@ -1484,13 +1490,10 @@
         const id = String(result?.ID ?? result?.id ?? '');
         if (!response.ok || raw.error || !validId(id)) throw uncertain();
 
-        // REST download links may carry credentials. Use only a server-returned portal view URL.
-        const url = [result.urlShow, result.URL_SHOW, result.urlPreview, result.URL_PREVIEW, result.urlDownload, result.DOWNLOAD_URL]
-          .map(value => viewUrl(value, id, origin)).find(Boolean) ?? null;
-        return { id, url };
+        return { id, name: fileName(result), urls: suppliedViews(result, id, origin) };
       }
 
-      const api = { upload, resolveView, viewUrl, validId, sessionRest, linkRevision };
+      const api = { upload, resolveView, probeImage, viewUrl, validId, sessionRest, linkRevision };
       if (typeof window === 'undefined') module.exports = api;
       else editorModules.disk = api;
     })();
@@ -2251,7 +2254,7 @@
           const figure = element('figure');
           figure.dataset.position = index;
           if (href) {
-            const pic = element('img', { alt: label, draggable: false, referrerPolicy: 'no-referrer', src: editable ? objectUrl ?? href : href });
+            const pic = element('img', { alt: label, draggable: false, referrerPolicy: 'same-origin', src: editable ? objectUrl ?? href : href });
             if (image.icon) {
               pic.style.maxWidth = `min(100%, ${image.icon.width ?? image.icon.size ?? 100}px)`;
               pic.style.maxHeight = `${image.icon.height ?? image.icon.size ?? 100}px`;
@@ -2458,8 +2461,8 @@
         current.acknowledged = null;
         const localIds = usedFiles(text);
         const savedState = JSON.stringify([text, current.handoff, current.handoffId, localIds.map(id => {
-          const { view, diskId, uncertain, error, linkRevision } = current.files.get(id);
-          return [id, view, diskId, uncertain, error, linkRevision];
+          const { view, diskId, diskName, uncertain, error, linkRevision } = current.files.get(id);
+          return [id, view, diskId, diskName, uncertain, error, linkRevision];
         })]);
         if (savedState === current.savedState) return current.pendingSave;
         current.savedState = savedState;
@@ -2467,8 +2470,8 @@
         const draft = text === current.base && !current.handoff ? null : {
           text, base: current.base, handoff: current.handoff, handoffId: current.handoffId, updatedAt: Date.now(), known: [...current.known],
           files: localIds.map(id => {
-            const { file, view, diskId, uncertain, error, linkRevision } = current.files.get(id);
-            return [id, { file, view, diskId, uncertain, error, linkRevision }];
+            const { file, view, diskId, diskName, uncertain, error, linkRevision } = current.files.get(id);
+            return [id, { file, view, diskId, diskName, uncertain, error, linkRevision }];
           })
         };
         current.hasDraft = Boolean(draft);
@@ -2615,7 +2618,7 @@
           const view = core.safeUrl(local.view, origin);
           const error = (!diskId || local.linkRevision === disk.linkRevision) && typeof local.error === 'string' ? local.error : '';
           current.files.set(id, { file: local.file, view, uncertain: !diskId && local.uncertain === true,
-            error, diskId, linkRevision: local.linkRevision, objectUrl: URL.createObjectURL(local.file) });
+            error, diskId, diskName: local.diskName, linkRevision: local.linkRevision, objectUrl: URL.createObjectURL(local.file) });
           if (view) current.known.add(view);
         }
         for (const url of saved?.known ?? []) {
@@ -3086,29 +3089,36 @@
         if (!id) return;
         const owner = { storageKey: current.storageKey, account: current.account };
         const local = current.files.get(id);
-        const fetch = window.fetch.bind(window);
+        const call = (method, params) => {
+          if (composer.account(window) !== owner.account) throw Error('Аккаунт портала изменился.');
+          return disk.sessionRest(window, method, params);
+        };
         uploadJobs.set(id, owner);
         refreshRows();
         update();
         say(local.diskId ? 'Получаем ссылку изображения с Диска…' : 'Загружаем изображение на Диск…');
         let failure;
         try {
+          let uploaded = { name: local.diskName };
           if (!local.diskId) {
-            const result = await disk.upload(local.file, folderId, {
-              origin, call: (method, params) => disk.sessionRest(window, method, params), fetch,
+            uploaded = await disk.upload(local.file, folderId, {
+              origin, call, fetch: window.fetch.bind(window),
               async beforePost() {
                 if (composer.account(window) !== owner.account) throw Error('Аккаунт изменился до загрузки.');
                 await saveFileResult(owner, id, local, { uncertain: true });
                 if (composer.account(window) !== owner.account) throw Error('Аккаунт изменился до загрузки.');
               }
             });
-            await saveFileResult(owner, id, local, { diskId: result.id, view: result.url, uncertain: false });
+            await saveFileResult(owner, id, local, { diskId: uploaded.id, diskName: uploaded.name, uncertain: false });
           }
-          if (!local.view) {
-            const view = await disk.resolveView(local.diskId, local.file.name, origin, fetch);
-            if (!view) throw Error(`Файл №${local.diskId} на Диске. Портал не отдал изображение. Его можно вставить как вложение Диска.`);
-            await saveFileResult(owner, id, local, { view, error: '', linkRevision: disk.linkRevision });
-          }
+          const view = await disk.resolveView(local.diskId, {
+            origin, uploaded, localName: local.file.name, call,
+            loadImage: url => composer.account(window) === owner.account && disk.probeImage(window, url)
+          });
+          if (composer.account(window) !== owner.account) throw Error('Аккаунт портала изменился.');
+          if (uploadState(owner, id)?.files.get(id)?.view || local.view) return;
+          if (!view) throw Error(`Файл №${local.diskId} на Диске. Адрес не открылся как изображение. Укажите адрес картинки или вставьте вложение Диска.`);
+          await saveFileResult(owner, id, local, { view, error: '', linkRevision: disk.linkRevision });
         } catch (error) {
           failure = error.message;
           await saveFileResult(owner, id, local, { error: failure, uncertain: error.uncertain === true, linkRevision: disk.linkRevision });

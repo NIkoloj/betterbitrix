@@ -175,11 +175,11 @@ test('Disk upload uses a session-provided same-origin form and discards REST dow
       assert.equal(request.credentials, 'same-origin');
       assert.equal(request.redirect, 'error');
       assert.equal(request.body.get('file').name, file.name);
-      return { ok: true, json: async () => ({ result: { ID: id, DOWNLOAD_URL: origin + '/rest/download.json?auth=fixture' } }) };
+      return { ok: true, json: async () => ({ result: { ID: id, NAME: 'Снимок (1).png', DOWNLOAD_URL: origin + '/rest/download.json?auth=fixture' } }) };
     }
   });
   assert.deepEqual(calls, [['disk.folder.uploadfile', { id: 31, generateUniqueName: true }]]);
-  assert.deepEqual(result, { id, url: null });
+  assert.deepEqual(result, { id, name: 'Снимок (1).png', urls: [] });
 });
 
 test('Disk view URL must come from the portal, match the uploaded ID and omit session tokens', async () => {
@@ -191,7 +191,7 @@ test('Disk view URL must come from the portal, match the uploaded ID and omit se
       json: async () => ({ result: { id: 12, urlShow: 'https://outside.example/disk/showFile/12/', urlPreview: good } })
     })
   };
-  assert.deepEqual(await disk.upload(file, 8, common), { id: '12', url: good });
+  assert.deepEqual(await disk.upload(file, 8, common), { id: '12', name: null, urls: [good] });
   assert.equal(disk.viewUrl(good, 13, origin), null);
   assert.equal(disk.viewUrl(good + '&sessid=fixture', 12, origin), null);
   assert.equal(disk.viewUrl(good + '&token=fixture', 12, origin), null);
@@ -204,50 +204,43 @@ test('Disk view URL must come from the portal, match the uploaded ID and omit se
   assert.equal(uploads, 0);
 });
 
-test('Disk IDs resolve to session-scoped content URLs only after an image response', async () => {
+test('Disk download address follows the viewer format and uses the name assigned by Disk', async () => {
   const requests = [];
-  const resolved = await disk.resolveView('52', 'скриншот.png', origin, (url, options) => {
-    requests.push([url, options]);
-    return new Response(null, { headers: { 'Content-Type': 'image/png' } });
+  const resolved = await disk.resolveView('52', {
+    origin, localName: 'capture.png', uploaded: { name: 'Screenshot 2026-12-02 163135 (1).png' },
+    call: () => assert.fail('upload returned the canonical name'),
+    loadImage(url) { requests.push(url); return true; }
   });
-  const url = new URL(resolved);
-  assert.equal(url.origin, origin);
-  assert.equal(url.pathname, '/disk/showFile/52/');
-  assert.equal(url.searchParams.get('filename'), 'скриншот.png');
-  assert.equal(requests[0][1].method, 'HEAD');
-  assert.equal(requests[0][1].credentials, 'same-origin');
-  assert.equal(requests[0][1].redirect, 'error');
-  assert.equal(await disk.resolveView('52', 'photo.png', origin, () => new Response('', {
-    headers: { 'Content-Type': 'text/html' }
-  })), null);
-  assert.equal(await disk.resolveView('52', 'photo.png', origin, () => { throw Error('Login redirect'); }), null);
+  assert.equal(resolved, origin + '/disk/downloadFile/52/?&ncc=1&filename=Screenshot+2026-12-02+163135+%281%29.png');
+  assert.deepEqual(requests, [resolved]);
 });
 
-test('Disk image verification falls back to a bounded range request when HEAD is unavailable', async () => {
+test('An already uploaded file resolves via its Disk metadata without a second upload', async () => {
   const requests = [];
-  const resolved = await disk.resolveView('52', 'photo.png', origin, (url, options) => {
-    requests.push(options);
-    if (options.method === 'HEAD') return new Response(null, { status: 405 });
-    return new Response(null, { status: 206, headers: { 'Content-Type': 'image/png' } });
+  const signed = origin + '/disk/showFile/52/?&ncc=1&width=640&height=640&signature=fixture&ts=1&filename=photo.png';
+  const resolved = await disk.resolveView('52', {
+    origin, localName: 'capture.png',
+    call(method, params) {
+      assert.equal(method, 'disk.file.get');
+      assert.deepEqual(params, { id: 52 });
+      return { ID: 52, NAME: 'photo.png', DOWNLOAD_URL: '/rest/download.json?auth=secret', urlPreview: signed };
+    },
+    loadImage(url) { requests.push(url); return true; }
   });
-  assert.equal(resolved, origin + '/disk/showFile/52/?ncc=1&filename=photo.png');
-  assert.equal(requests[1].headers.Range, 'bytes=0-63');
+  assert.equal(resolved, signed);
+  assert.deepEqual(requests, [signed]);
 });
 
-test('Disk download endpoint can supply an image even when showFile and MIME checks fail', async () => {
-  const png = new Uint8Array([0x89, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);
+test('An unconfirmed Disk address stays unresolved, with retries scoped to the requested file', async () => {
   const attempts = [];
-  const resolved = await disk.resolveView('52', 'photo.png', origin, (url, options) => {
-    attempts.push([new URL(url).pathname, options.method]);
-    if (url.includes('/showFile/')) return new Response('Denied', { status: 403, headers: { 'Content-Type': 'text/html' } });
-    const body = options.method === 'GET' ? png : null;
-    return new Response(body, { status: body ? 206 : 200, headers: { 'Content-Type': 'application/octet-stream' } });
+  const resolved = await disk.resolveView('52', {
+    origin, localName: 'photo.png', uploaded: { name: 'photo.png' },
+    call: () => ({ ID: 64, NAME: 'wrong.png', urlShow: '/disk/showFile/64/' }),
+    loadImage(url) { attempts.push(url); return false; }
   });
-  assert.equal(resolved, origin + '/disk/downloadFile/52/?ncc=1&filename=photo.png');
-  assert.deepEqual(attempts.map(([path, method]) => [path.split('/')[2], method]), [
-    ['showFile', 'HEAD'], ['showFile', 'GET'], ['downloadFile', 'HEAD'], ['downloadFile', 'GET']
+  assert.equal(resolved, null);
+  assert.deepEqual(attempts, [
+    origin + '/disk/downloadFile/52/?&ncc=1&filename=photo.png',
+    origin + '/disk/showFile/52/?&ncc=1&filename=photo.png'
   ]);
-  assert.equal(await disk.resolveView('52', 'photo.png', origin, () => new Response('<html>login</html>', {
-    headers: { 'Content-Type': 'application/octet-stream' }
-  })), null);
 });

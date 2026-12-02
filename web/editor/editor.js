@@ -207,7 +207,7 @@
       const figure = element('figure');
       figure.dataset.position = index;
       if (href) {
-        const pic = element('img', { alt: label, draggable: false, referrerPolicy: 'no-referrer', src: editable ? objectUrl ?? href : href });
+        const pic = element('img', { alt: label, draggable: false, referrerPolicy: 'same-origin', src: editable ? objectUrl ?? href : href });
         if (image.icon) {
           pic.style.maxWidth = `min(100%, ${image.icon.width ?? image.icon.size ?? 100}px)`;
           pic.style.maxHeight = `${image.icon.height ?? image.icon.size ?? 100}px`;
@@ -414,8 +414,8 @@
     current.acknowledged = null;
     const localIds = usedFiles(text);
     const savedState = JSON.stringify([text, current.handoff, current.handoffId, localIds.map(id => {
-      const { view, diskId, uncertain, error, linkRevision } = current.files.get(id);
-      return [id, view, diskId, uncertain, error, linkRevision];
+      const { view, diskId, diskName, uncertain, error, linkRevision } = current.files.get(id);
+      return [id, view, diskId, diskName, uncertain, error, linkRevision];
     })]);
     if (savedState === current.savedState) return current.pendingSave;
     current.savedState = savedState;
@@ -423,8 +423,8 @@
     const draft = text === current.base && !current.handoff ? null : {
       text, base: current.base, handoff: current.handoff, handoffId: current.handoffId, updatedAt: Date.now(), known: [...current.known],
       files: localIds.map(id => {
-        const { file, view, diskId, uncertain, error, linkRevision } = current.files.get(id);
-        return [id, { file, view, diskId, uncertain, error, linkRevision }];
+        const { file, view, diskId, diskName, uncertain, error, linkRevision } = current.files.get(id);
+        return [id, { file, view, diskId, diskName, uncertain, error, linkRevision }];
       })
     };
     current.hasDraft = Boolean(draft);
@@ -571,7 +571,7 @@
       const view = core.safeUrl(local.view, origin);
       const error = (!diskId || local.linkRevision === disk.linkRevision) && typeof local.error === 'string' ? local.error : '';
       current.files.set(id, { file: local.file, view, uncertain: !diskId && local.uncertain === true,
-        error, diskId, linkRevision: local.linkRevision, objectUrl: URL.createObjectURL(local.file) });
+        error, diskId, diskName: local.diskName, linkRevision: local.linkRevision, objectUrl: URL.createObjectURL(local.file) });
       if (view) current.known.add(view);
     }
     for (const url of saved?.known ?? []) {
@@ -1042,29 +1042,36 @@
     if (!id) return;
     const owner = { storageKey: current.storageKey, account: current.account };
     const local = current.files.get(id);
-    const fetch = window.fetch.bind(window);
+    const call = (method, params) => {
+      if (composer.account(window) !== owner.account) throw Error('Аккаунт портала изменился.');
+      return disk.sessionRest(window, method, params);
+    };
     uploadJobs.set(id, owner);
     refreshRows();
     update();
     say(local.diskId ? 'Получаем ссылку изображения с Диска…' : 'Загружаем изображение на Диск…');
     let failure;
     try {
+      let uploaded = { name: local.diskName };
       if (!local.diskId) {
-        const result = await disk.upload(local.file, folderId, {
-          origin, call: (method, params) => disk.sessionRest(window, method, params), fetch,
+        uploaded = await disk.upload(local.file, folderId, {
+          origin, call, fetch: window.fetch.bind(window),
           async beforePost() {
             if (composer.account(window) !== owner.account) throw Error('Аккаунт изменился до загрузки.');
             await saveFileResult(owner, id, local, { uncertain: true });
             if (composer.account(window) !== owner.account) throw Error('Аккаунт изменился до загрузки.');
           }
         });
-        await saveFileResult(owner, id, local, { diskId: result.id, view: result.url, uncertain: false });
+        await saveFileResult(owner, id, local, { diskId: uploaded.id, diskName: uploaded.name, uncertain: false });
       }
-      if (!local.view) {
-        const view = await disk.resolveView(local.diskId, local.file.name, origin, fetch);
-        if (!view) throw Error(`Файл №${local.diskId} на Диске. Портал не отдал изображение. Его можно вставить как вложение Диска.`);
-        await saveFileResult(owner, id, local, { view, error: '', linkRevision: disk.linkRevision });
-      }
+      const view = await disk.resolveView(local.diskId, {
+        origin, uploaded, localName: local.file.name, call,
+        loadImage: url => composer.account(window) === owner.account && disk.probeImage(window, url)
+      });
+      if (composer.account(window) !== owner.account) throw Error('Аккаунт портала изменился.');
+      if (uploadState(owner, id)?.files.get(id)?.view || local.view) return;
+      if (!view) throw Error(`Файл №${local.diskId} на Диске. Адрес не открылся как изображение. Укажите адрес картинки или вставьте вложение Диска.`);
+      await saveFileResult(owner, id, local, { view, error: '', linkRevision: disk.linkRevision });
     } catch (error) {
       failure = error.message;
       await saveFileResult(owner, id, local, { error: failure, uncertain: error.uncertain === true, linkRevision: disk.linkRevision });

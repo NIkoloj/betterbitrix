@@ -330,12 +330,13 @@
     await waitFor(() => !canvas.querySelector('button[data-action=resolve]') && !root.querySelector('[data-action=apply]').disabled, 'disk links resolve automatically');
     check(requests.length === 2 && requests.every(request => request.method === 'disk.folder.uploadfile'), 'each image is uploaded once across reopening');
     const diskText = read();
+    const uploadedDownload = '/disk/downloadFile/102/?&ncc=1&filename=Screenshot+2026-12-02+163135+%281%29.png';
     check(diskText.includes('/disk/showFile/101/?signature=fixture') &&
-      diskText.includes('/disk/showFile/102/?ncc=1&filename=capture.png') && !diskText.includes('local-image'),
+      diskText.includes(uploadedDownload) && !diskText.includes('local-image'),
       'both links are visible in BBCode without manual entry', diskText);
     act('apply');
     check(!modal.open && inputs === 1 && sends === 0, 'ordinary composer receives input without clicking send');
-    check(native.value.includes('/disk/showFile/101/?signature=fixture') && native.value.includes('/disk/showFile/102/') && !native.value.includes('auth='), 'handoff includes only recipient image links', native.value);
+    check(native.value.includes('/disk/showFile/101/?signature=fixture') && native.value.includes(uploadedDownload) && !native.value.includes('auth='), 'handoff includes only recipient image links', native.value);
     check((await readStoredDraft('72:chat501'))?.handoff === native.value, 'handoff keeps a recoverable draft before a native send is confirmed');
 
     await open();
@@ -362,11 +363,14 @@
     native.value = '';
     await open();
     await waitFor(() => canvas.querySelector('a[href*="/disk/downloadFile/140/"]'), 'recover old uploaded file via download endpoint');
-    check(requests.length === 2, 'an existing Disk ID resolves via verified file content without a duplicate upload');
+    check(requests.length === 3 && requests[2].method === 'disk.file.get' && requests[2].params.id === 140 &&
+      canvas.querySelector('a[href*="/disk/downloadFile/140/"]').href.endsWith('/disk/downloadFile/140/?&ncc=1&filename=Saved+screenshot.png'),
+      'an existing Disk ID resolves via its saved name without a duplicate upload');
     select(canvas, canvas.childNodes.length);
     fileEvent('paste');
     await waitFor(() => canvas.querySelector('a[href*="/disk/showFile/103/"]'), 'upload a freshly pasted file with saved settings');
-    check(requests.length === 3 && read().includes('/disk/showFile/103/'), 'configured folder starts upload immediately on paste');
+    check(requests.filter(request => request.method === 'disk.folder.uploadfile').length === 3 &&
+      read().includes('/disk/showFile/103/'), 'configured folder starts upload immediately on paste');
     act('close');
     native.value = 'Новая версия штатного поля';
     document.querySelector('section').removeAttribute('data-dialog-id');
@@ -449,7 +453,8 @@
     check(canvas.querySelector('[data-disk-attachment="141"]') && read().startsWith('[disk=141]\nТекст со вложением'),
       'the existing Disk file becomes a native attachment without reupload');
     act('apply');
-    check(!modal.open && native.value.startsWith('[disk=141]\nТекст со вложением') && requests.length === 3 && sends === 0,
+    check(!modal.open && native.value.startsWith('[disk=141]\nТекст со вложением') &&
+      requests.filter(request => request.method === 'disk.folder.uploadfile').length === 3 && sends === 0,
       'native attachment transfers to the composer when inline preview is unavailable');
 
     document.querySelector('#result').textContent = 'PASS\n' + pass.join('\n');

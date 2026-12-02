@@ -83,13 +83,15 @@ async function main() {
     } else if (files.has(url.pathname)) {
       const [file, type] = files.get(url.pathname);
       response.writeHead(200, { 'Content-Type': type + '; charset=utf-8' }).end(await fs.readFile(path.join(__dirname, file)));
-    } else if (['/a.png', '/b.png', '/disk/showFile/101/', '/disk/showFile/102/', '/disk/showFile/103/'].includes(url.pathname) ||
+    } else if (['/a.png', '/b.png', '/disk/showFile/101/', '/disk/showFile/103/'].includes(url.pathname) ||
       url.pathname.startsWith('/example-image/')) {
       response.writeHead(200, { 'Content-Type': 'image/png' }).end(png);
-    } else if (url.pathname === '/disk/showFile/140/') {
-      response.writeHead(403, { 'Content-Type': 'text/html' }).end('<p>Нет доступного просмотрщика</p>');
-    } else if (url.pathname === '/disk/downloadFile/140/') {
-      response.writeHead(request.headers.range ? 206 : 200, { 'Content-Type': 'application/octet-stream' }).end(png);
+    } else if (['/disk/downloadFile/102/', '/disk/downloadFile/140/'].includes(url.pathname)) {
+      const name = url.pathname.includes('/102/') ? 'Screenshot+2026-12-02+163135+%281%29.png' : 'Saved+screenshot.png';
+      const inline = url.search === '?&ncc=1&filename=' + name && request.method === 'GET' &&
+        request.headers['sec-fetch-dest'] === 'image' && request.headers.referer === origin + '/chat' && !request.headers.range;
+      if (inline) response.writeHead(200, { 'Content-Type': 'application/octet-stream' }).end(png);
+      else response.writeHead(403, { 'Content-Type': 'text/html' }).end('<p>Нет изображения</p>');
     } else if (url.pathname === '/cover.png' || url.pathname === '/example-photo/1018/1200/400.jpg') {
       response.writeHead(200, { 'Content-Type': 'image/svg+xml' }).end('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300"><rect width="1200" height="300" fill="#4799dc"/></svg>');
     } else if (url.pathname.startsWith('/example-photo/')) {
@@ -104,6 +106,8 @@ async function main() {
       const ID = 101 + uploaded++;
       const result = { ID, DOWNLOAD_URL: origin + '/rest/download.json?auth=fixture' };
       if (ID === 101) result.urlShow = origin + '/disk/showFile/101/?signature=fixture';
+      if (ID === 102) result.NAME = 'Screenshot 2026-12-02 163135 (1).png';
+      if (ID === 103) result.NAME = 'capture.png';
       await pause(120);
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ result }));
     } else response.writeHead(404).end();
