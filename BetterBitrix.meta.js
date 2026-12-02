@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         BetterBitrix
 // @namespace    local.bitrix-eight-hours
-// @version      2.3.4
-// @description  Рабочий таймер, быстрые 8 часов и ссылки на созвоны из календаря Bitrix.
+// @version      2.4.1
+// @description  Рабочий таймер, созвоны и визуальный редактор сообщений Bitrix.
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @supportURL   https://github.com/NIkoloj/betterbitrix/issues
 // @updateURL    https://nikoloj.github.io/betterbitrix/BetterBitrix.meta.js

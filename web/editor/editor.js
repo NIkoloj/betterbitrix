@@ -1,0 +1,1202 @@
+(() => {
+  'use strict';
+
+  const { core, disk, composer, sheet } = editorModules;
+  const origin = location.origin;
+  const mounts = new Map();
+  const memory = new Map();
+  const fieldBackups = new WeakMap();
+  let state;
+  let scanFrame;
+  let backupTimer;
+
+  const element = (tag, properties = {}) => Object.assign(document.createElement(tag), properties);
+  function button(label, action, className = '', title = label) {
+    const node = element('button', { type: 'button', textContent: label, className, title });
+    node.dataset.action = action;
+    node.setAttribute('aria-label', title);
+    return node;
+  }
+  function group(...nodes) {
+    const wrapper = element('div', { className: 'group' });
+    wrapper.append(...nodes);
+    return wrapper;
+  }
+  function field(tag, label, properties = {}) {
+    const node = element(tag, properties);
+    node.setAttribute('aria-label', label);
+    return node;
+  }
+  function select(label, options) {
+    const node = field('select', label);
+    for (const [value, text] of options) node.add(new Option(text, value));
+    return node;
+  }
+  function attachShadow() {
+    const host = element('div');
+    const shadow = host.attachShadow({ mode: 'open' });
+    shadow.adoptedStyleSheets = [sheet];
+    return { host, shadow };
+  }
+
+  const { host, shadow } = attachShadow();
+  host.dataset.betterbitrixEditor = 'dialog';
+  const dialog = element('dialog');
+  dialog.setAttribute('aria-labelledby', 'editor-title');
+  const frame = element('div', { className: 'frame' });
+  const header = element('header');
+  header.append(element('h2', { id: 'editor-title', textContent: 'Редактор сообщения' }), button('×', 'close', 'close', 'Закрыть'));
+
+  const center = element('div', { className: 'center' });
+  const nav = element('nav', { className: 'bar' });
+  const tabs = group(button('Редактор', 'visual', 'tab'), button('Предпросмотр', 'preview', 'tab'), button('BBCode', 'source', 'tab'));
+  const widths = group(button('Широкий', 'wide', 'width'), button('Узкий', 'narrow', 'width'));
+  nav.append(tabs, widths);
+
+  const toolbar = element('div', { className: 'bar toolbar' });
+  toolbar.setAttribute('aria-label', 'Форматирование');
+  const styles = [['B', 'bold', 'Жирный'], ['I', 'italic', 'Курсив'], ['U', 'underline', 'Подчёркнутый'], ['S', 'strikeThrough', 'Зачёркнутый']];
+  const sizes = select('Стиль абзаца и размер текста', [['', 'Стиль'], ['normal', 'Обычный текст'], ['heading', 'Заголовок'],
+    ['section', 'Раздел'], ['caption', 'Подпись'], ...Array.from({ length: 23 }, (_, i) => [i + 8, `${i + 8} px`])]);
+  const hex = field('input', 'Цвет HEX', { className: 'hex', placeholder: '#RRGGBB', maxLength: 7, spellcheck: false });
+  const picker = field('input', 'Выбрать цвет на палитре', { type: 'color', value: '#4799dc' });
+  const accent = select('Пресет', [['', 'Пресеты']]);
+  for (const [prefix, label, entries] of [['callout', 'Информационные блоки', core.callouts], ['template', 'Шаблоны сообщений', core.templates]]) {
+    const options = element('optgroup', { label });
+    for (const [key, { title }] of Object.entries(entries)) options.append(new Option(title, `${prefix}:${key}`));
+    accent.append(options);
+  }
+  const extras = select('Дополнительное форматирование', [['', 'Ещё'], ['link', 'Ссылка'], ['quote', 'Цитата'],
+    ['bullet', '• Список'], ['number', '1. Список'], ['todo', '□ Задачи'], ['done', '✓ Выполнено'], ['separator', 'Разделитель'], ['code', 'Код']]);
+  const colorToggle = button('Цвет', 'palette');
+  const secondary = group(button('Ссылка', 'link'), button('Цитата', 'quote'), button('• Список', 'bullet'), button('1. Список', 'number'), button('―', 'separator', 'icon', 'Разделитель'));
+  secondary.classList.add('secondary');
+  toolbar.append(
+    group(button('↶', 'undo', 'icon', 'Отменить'), button('↷', 'redo', 'icon', 'Повторить')),
+    group(sizes, ...styles.map(([label, action, title]) => button(label, action, `icon ${action}`, title)), colorToggle),
+    secondary,
+    group(button('Изображения', 'media'), accent, extras)
+  );
+  const paletteBar = element('div', { className: 'inline-form palette', hidden: true });
+  for (const { title, color } of core.palette) {
+    const swatch = button(title, 'swatch', 'swatch');
+    swatch.dataset.color = color;
+    swatch.style.setProperty('--swatch', color);
+    paletteBar.append(swatch);
+  }
+  paletteBar.append(picker, hex, button('Применить HEX', 'color'), button('Без цвета', 'clear-color'));
+
+  const urlBar = element('form', { className: 'inline-form', hidden: true });
+  const urlField = field('input', 'Адрес ссылки', { type: 'text', inputMode: 'url', placeholder: 'https://…', spellcheck: false, autocomplete: 'off' });
+  const urlLabel = field('input', 'Текст ссылки', { type: 'text', placeholder: 'Текст ссылки' });
+  const files = field('input', 'Выбрать файлы', { type: 'file', multiple: true, accept: 'image/png,image/jpeg,image/gif,image/webp,image/avif,image/bmp', hidden: true });
+  const chooseFiles = button('Выбрать файлы', 'files');
+  const urlOk = button('Вставить', 'url-ok');
+  urlOk.type = 'submit';
+  const mediaHelp = element('span', { className: 'disk-help', textContent: 'Одна картинка — отдельная строка. Несколько адресов или файлов за раз — галерея.' });
+  urlBar.append(urlField, urlLabel, urlOk, chooseFiles, button('Отмена', 'url-cancel'), files, mediaHelp);
+
+  const diskBar = element('div', { className: 'inline-form', hidden: true });
+  const folder = field('input', 'ID папки Диска', { className: 'folder', inputMode: 'numeric', placeholder: 'ID папки', maxLength: 15 });
+  const upload = button('Загрузить на Диск', 'upload');
+  diskBar.append(folder, upload, element('p', { className: 'disk-help', textContent: 'Для показа внутри текста загрузите оригиналы в папку Диска с доступом для получателей.' }));
+  const delivery = element('div', { className: 'inline-form delivery', hidden: true });
+  const deliveryNote = element('p', { className: 'disk-help' });
+  const confirmDelivery = button('Перенести текст', 'confirm-text');
+  const nativeImage = button('Вложение через Ctrl+V', 'native-image');
+  const deliveryDownloads = group();
+  delivery.append(deliveryNote, confirmDelivery, nativeImage, button('К загрузке на Диск', 'disk-options'), deliveryDownloads);
+  const handoffNotice = element('p', { className: 'handoff-notice', hidden: true });
+  handoffNotice.setAttribute('role', 'status');
+
+  const workspace = element('div', { className: 'workspace' });
+  const canvas = field('div', 'Текст сообщения', { className: 'canvas', contentEditable: 'true', spellcheck: true });
+  canvas.setAttribute('role', 'textbox');
+  canvas.setAttribute('aria-multiline', 'true');
+  canvas.setAttribute('aria-placeholder', 'Напишите сообщение или вставьте изображение');
+  const source = field('textarea', 'Исходный BBCode', { className: 'source', spellcheck: false, hidden: true });
+  const manualCopy = field('textarea', 'BBCode для копирования', { className: 'source', readOnly: true, hidden: true });
+  const previewArea = element('div', { className: 'preview-area', hidden: true });
+  const preview = element('div', { className: 'canvas preview' });
+  previewArea.append(preview, element('p', { className: 'preview-note', textContent: 'Приблизительный вид. Размер превью и перенос изображений зависят от клиента Битрикс24.' }));
+  workspace.append(canvas, source, previewArea, manualCopy);
+  center.append(nav, toolbar, paletteBar, urlBar, diskBar, workspace);
+
+  const footer = element('footer');
+  const status = element('p', { className: 'status' });
+  status.setAttribute('role', 'status');
+  const apply = button('В поле чата', 'apply', 'primary');
+  const recover = button('Восстановить черновик', 'recover');
+  recover.hidden = true;
+  footer.append(status, group(recover, button('Копировать BBCode', 'copy'), apply));
+  frame.append(header, center, delivery, footer);
+  dialog.append(frame);
+  shadow.append(dialog, handoffNotice);
+  document.body.append(host);
+
+  function say(message = '', error = false) {
+    status.textContent = message;
+    status.toggleAttribute('data-error', error);
+  }
+
+  function pictureRow(row, editable) {
+    const wrapper = element('div', { className: 'media-row' });
+    wrapper.dataset.images = core.mediaSource(row);
+    wrapper.contentEditable = 'false';
+    const list = element('div', { className: `media-list ${row.length === 1 ? 'single' : 'gallery'}` });
+    const controls = element('div', { className: 'media-tools' });
+    const layout = element('span', { className: 'media-layout', textContent: row.length === 1 ? 'Одиночное изображение' : `Галерея · ${row.length}` });
+    for (const [index, image] of row.entries()) {
+      const local = state.files.get(image.id);
+      const displayUrl = image.url ?? local?.view;
+      const objectUrl = local?.objectUrl;
+      const href = displayUrl ?? objectUrl;
+      const label = local?.file.name ?? 'Изображение';
+      const figure = element('figure');
+      figure.dataset.position = index;
+      if (href) {
+        const pic = element('img', { alt: label, draggable: false, referrerPolicy: 'no-referrer', src: editable ? objectUrl ?? href : href });
+        const link = element('a', { href, target: '_blank', rel: 'noopener noreferrer', title: 'Открыть изображение' });
+        if (editable) {
+          figure.append(pic);
+          pic.draggable = true;
+        }
+        else { link.append(pic); figure.append(link); }
+        const fallback = element('a', { href, target: '_blank', rel: 'noopener noreferrer', textContent: displayUrl ?? label, className: 'broken', hidden: true });
+        figure.append(fallback);
+        const status = local?.error ?? (local?.uploading ? 'Загрузка на Диск…' : local && !displayUrl ? 'Локальный файл' : '');
+        if (status) figure.append(element('figcaption', { textContent: status }));
+      } else {
+        figure.append(element('span', { textContent: 'Файл недоступен. Добавьте изображение заново.' }));
+      }
+      if (editable && row.length > 1) {
+        const remove = button('×', 'remove-image', 'remove-image', `Удалить изображение ${index + 1}`);
+        figure.append(remove);
+      }
+      list.append(figure);
+      if (editable && local) {
+        if (!local.view) {
+          const resolve = button(local.diskId ? `Ссылка для файла №${local.diskId}` : 'Указать ссылку', 'resolve');
+          resolve.dataset.id = image.id;
+          controls.append(resolve);
+        }
+        const save = element('a', { href: objectUrl, download: local.file.name, textContent: 'Скачать оригинал' });
+        controls.append(save);
+      }
+    }
+    wrapper.append(list);
+    if (editable) {
+      controls.prepend(layout);
+      controls.append(button('Добавить в строку', 'append-row'), button('Подпись', 'caption-row'));
+      if (row.length > 1) controls.append(button('Разнести по строкам', 'split-row'));
+      controls.append(button('Удалить строку', 'remove-row'));
+      wrapper.append(controls);
+    }
+    return wrapper;
+  }
+
+  function render(text, editable) {
+    const fragment = document.createDocumentFragment();
+    if (!text) return fragment;
+    for (const line of core.inlineLines(text, origin, state.known)) {
+      if (line.gallery) {
+        fragment.append(pictureRow(line.gallery, editable));
+        continue;
+      }
+      const block = element('div', { className: line.quote ? 'quote' : '' });
+      if (line.quote) block.dataset.quote = 'true';
+      for (const { text: part, marks } of line.parts) {
+        let node = document.createTextNode(part);
+        for (const { tag, value } of [...marks].reverse()) {
+          const wrapper = element(({ b: 'b', i: 'i', u: 'u', s: 's', url: 'a', code: 'code' })[tag] ?? 'span');
+          if (tag === 'size') wrapper.style.fontSize = value + 'px';
+          if (tag === 'color') wrapper.style.color = value;
+          if (tag === 'url') {
+            wrapper.href = core.safeUrl(value, origin);
+            wrapper.target = '_blank';
+            wrapper.rel = 'noopener noreferrer';
+          }
+          wrapper.append(node);
+          node = wrapper;
+        }
+        block.append(node);
+      }
+      if (!block.childNodes.length) block.append(element('br'));
+      fragment.append(block);
+    }
+    return fragment;
+  }
+
+  function getSelection() {
+    return shadow.getSelection?.() ?? document.getSelection();
+  }
+
+  function rememberSelection() {
+    const selection = getSelection();
+    if (state && selection?.rangeCount && canvas.contains(selection.getRangeAt(0).commonAncestorContainer)) {
+      state.range = selection.getRangeAt(0).cloneRange();
+    }
+  }
+
+  function restoreSelection() {
+    canvas.focus();
+    const selection = getSelection();
+    let range = state.range;
+    if (!range || !canvas.contains(range.commonAncestorContainer)) {
+      range = document.createRange();
+      range.selectNodeContents(canvas);
+      range.collapse(false);
+    }
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return range;
+  }
+
+  function insertFragment(fragment, range = restoreSelection()) {
+    const wrapper = element('div');
+    wrapper.append(fragment);
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return document.execCommand('insertHTML', false, wrapper.innerHTML);
+  }
+
+  function visualValue() {
+    const visual = core.visualSource(canvas, origin);
+    return visual === state.renderedSource ? state.originalSource : visual;
+  }
+  function value() {
+    return state.editMode === 'source' ? source.value.replace(/\r\n?/g, '\n') : visualValue();
+  }
+  function setVisual(text) {
+    canvas.replaceChildren(render(text, true));
+    state.originalSource = text;
+    state.renderedSource = core.visualSource(canvas, origin);
+    state.range = null;
+  }
+
+  const typingEvents = new Set(['insertText', 'deleteContentBackward', 'deleteContentForward']);
+  function record(event) {
+    if (!state?.ready) return;
+    const text = value();
+    const range = state.range;
+    let cursor = state.editMode === 'source' ? source.selectionStart : null;
+    if (state.editMode === 'visual' && range && canvas.contains(range.endContainer)) {
+      const location = position(range.endContainer, range.endOffset);
+      cursor = { line: location.line, offset: location.offset };
+    }
+    const group = typingEvents.has(event?.inputType) ? state.editMode + ':' + event.inputType : null;
+    state.history.record({ text, cursor }, group);
+    delivery.hidden = true;
+    update();
+  }
+
+  function stepHistory(direction) {
+    const entry = state.history.step(direction);
+    if (!entry) return;
+    if (state.editMode === 'source') {
+      source.value = entry.text;
+      source.focus();
+      const offset = typeof entry.cursor === 'number' ? entry.cursor : source.value.length;
+      source.setSelectionRange(offset, offset);
+    } else {
+      setVisual(entry.text);
+      const line = canvas.children[entry.cursor?.line];
+      if (line && !line.dataset.images) {
+        const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+        let remaining = entry.cursor.offset;
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          if (node.length >= remaining) {
+            const range = document.createRange();
+            range.setStart(node, remaining);
+            range.collapse(true);
+            state.range = range;
+            break;
+          }
+          remaining -= node.length;
+        }
+      }
+      restoreSelection();
+    }
+    update();
+  }
+
+  function usedFiles(text) {
+    return [...new Set([...text.matchAll(/\[\[local-image:([a-f0-9-]{36})\]\]/gi)].map(match => match[1]))]
+      .filter(id => state.files.has(id));
+  }
+
+  function save() {
+    clearTimeout(backupTimer);
+    if (!state?.ready) return;
+    const current = state;
+    const text = value();
+    const localIds = usedFiles(text);
+    const savedState = JSON.stringify([text, folder.value, current.handoff, localIds.map(id => {
+      const { view, diskId } = current.files.get(id);
+      return [id, view, diskId];
+    })]);
+    if (savedState === current.savedState) return;
+    current.savedState = savedState;
+    if (text === current.base && !current.hasDraft && !current.handoff) return;
+    const draft = text === current.base && !current.handoff ? null : {
+      text, base: current.base, handoff: current.handoff, known: [...current.known], folder: folder.value,
+      files: localIds.map(id => {
+        const { file, view, diskId } = current.files.get(id);
+        return [id, { file, view, diskId }];
+      })
+    };
+    current.hasDraft = Boolean(draft);
+    if (!current.key) {
+      if (current.handoff && draft) fieldBackups.set(current.native, { draft, account: current.account, location: current.location });
+      return;
+    }
+    if (draft) memory.set(current.key, draft);
+    else memory.delete(current.key);
+    composer.draftStorage(current.key, draft).catch(() => {
+      if (state === current) say('Черновик доступен до обновления страницы. Хранилище браузера недоступно.', true);
+    });
+  }
+  function update() {
+    if (!state?.ready) return;
+    clearTimeout(backupTimer);
+    backupTimer = setTimeout(save, 250);
+    const pending = usedFiles(value()).some(id => !state.files.get(id).view && !state.files.get(id).diskId);
+    diskBar.hidden = !pending || (state.mode === 'preview' && !state.diskOptions);
+    upload.disabled = Boolean(state.uploading);
+    apply.disabled = Boolean(state.uploading || state.transferring);
+  }
+
+  function knownAttachments() {
+    return new Map([...state.files].filter(([, local]) => local.view).map(([id, local]) => [id, local.view]));
+  }
+
+  function renderPreview(text) {
+    const serialized = core.serializeMedia(text, knownAttachments(), origin, state.known);
+    preview.replaceChildren(render(serialized, false));
+  }
+
+  function mode(name) {
+    const text = value();
+    state.history.stopGrouping();
+    state.mode = name;
+    canvas.hidden = name !== 'visual';
+    toolbar.hidden = name !== 'visual';
+    source.hidden = name !== 'source';
+    previewArea.hidden = name !== 'preview';
+    manualCopy.hidden = true;
+    manualCopy.value = '';
+    paletteBar.hidden = true;
+    colorToggle.setAttribute('aria-expanded', 'false');
+    delivery.hidden = true;
+    widths.hidden = name !== 'preview';
+    for (const tab of tabs.children) tab.setAttribute('aria-pressed', String(tab.dataset.action === name));
+    closeUrl();
+    if (name === 'preview') {
+      renderPreview(text);
+      widths.children[0].setAttribute('aria-pressed', String(!preview.hasAttribute('data-narrow')));
+      widths.children[1].setAttribute('aria-pressed', String(preview.hasAttribute('data-narrow')));
+    } else if (name === 'source') {
+      if (source.value !== text) source.value = text;
+      state.editMode = name;
+      source.focus();
+    } else {
+      if (state.editMode === 'source' && text !== visualValue()) setVisual(text);
+      state.editMode = name;
+      canvas.focus();
+    }
+    update();
+  }
+
+  async function open(native, launch) {
+    if (state) return;
+    const key = composer.context(window, native);
+    const account = composer.account(window);
+    const current = state = { key, account, native, launch, files: new Map(), known: new Set(), mode: 'visual', editMode: 'visual', location: location.href };
+    const baseline = composer.draftText(native);
+    apply.textContent = key ? 'В поле чата' : 'В текущее поле';
+    handoffNotice.hidden = true;
+    let saved;
+    if (key) {
+      try { saved = await composer.draftStorage(key); }
+      catch { current.storageOff = true; saved = memory.get(key); }
+    } else {
+      const backup = fieldBackups.get(native);
+      if (backup?.account === account && backup.location === current.location && backup.draft.handoff === baseline) saved = backup.draft;
+    }
+    if (state !== current) return;
+    if (!native.isConnected || composer.account(window) !== account || composer.context(window, native) !== key || !composer.composers(document).includes(native)) {
+      state = null;
+      return;
+    }
+    if (saved?.handoff !== undefined && saved.handoff !== null && saved.handoff !== baseline) {
+      current.recovery = saved;
+      saved = null;
+    }
+    recover.hidden = !current.recovery;
+    current.base = saved?.handoff ?? saved?.base ?? baseline;
+    current.handoff = saved?.handoff ?? null;
+    current.hasDraft = Boolean(saved);
+    const text = saved?.text ?? baseline;
+    loadFiles(current, saved);
+    source.value = text;
+    setVisual(text);
+    current.history = core.editHistory({ text, cursor: null });
+    current.ready = true;
+    say(!key ? 'Идентификатор чата недоступен. Перенос в текущее поле потребует подтверждения.' :
+      current.storageOff ? 'Хранилище браузера недоступно. Черновик живёт до обновления страницы.' :
+      current.base !== baseline ? 'В чате есть другая версия черновика. Доступно копирование BBCode.' :
+      saved ? 'Черновик восстановлен.' : '');
+    dialog.showModal();
+    mode('visual');
+  }
+
+  function loadFiles(current, saved) {
+    for (const [id, local] of saved?.files ?? []) {
+      if (!core.collectImages({ files: [local.file] }).images.length) continue;
+      current.files.set(id, {
+        file: local.file, view: core.safeUrl(local.view, origin),
+        diskId: disk.validId(local.diskId) ? local.diskId : null, objectUrl: URL.createObjectURL(local.file)
+      });
+    }
+    for (const url of saved?.known ?? []) {
+      const normalized = core.safeUrl(url, origin);
+      if (normalized) current.known.add(normalized);
+    }
+    folder.value = saved?.folder ?? '';
+  }
+
+  function restoreDraft() {
+    const draft = state.recovery;
+    state.recovery = null;
+    recover.hidden = true;
+    loadFiles(state, draft);
+    state.editMode = 'visual';
+    setVisual(draft.text);
+    mode('visual');
+    record();
+    say('Черновик восстановлен.');
+  }
+
+  function close(applied = false) {
+    if (!state) return;
+    save();
+    for (const local of state.files.values()) URL.revokeObjectURL(local.objectUrl);
+    const focus = applied ? state.native : state.launch;
+    state = null;
+    dialog.close();
+    if (focus.isConnected) focus.focus();
+  }
+
+  function addPictures(row, target = state.addToLine) {
+    if (Number.isInteger(target)) {
+      const lines = value().split('\n');
+      const current = core.mediaLine(lines[target] ?? '', origin, state.known);
+      if (!current) return false;
+      lines[target] = core.mediaSource([...current, ...row]);
+      replaceVisual(lines, target + 1);
+      return true;
+    }
+    const range = restoreSelection();
+    const fragment = document.createDocumentFragment();
+    fragment.append(pictureRow(row, true));
+    appendTypingLine(fragment, range);
+    return insertFragment(fragment, range);
+  }
+
+  function appendTypingLine(fragment, range) {
+    const rest = document.createRange();
+    rest.selectNodeContents(canvas);
+    rest.setStart(range.endContainer, range.endOffset);
+    if (core.visualSource(rest.cloneContents(), origin).trim()) return;
+    const line = element('div');
+    line.append(element('br'));
+    fragment.append(line);
+  }
+  function addFiles(transfer, target = state.addToLine) {
+    const { images, skipped } = core.collectImages(transfer);
+    let bytes = [...state.files.values()].reduce((total, local) => total + local.file.size, 0);
+    const row = [];
+    for (const file of images) {
+      if (bytes + file.size > core.fileLimits.maxDraftFilesSize) continue;
+      const id = crypto.randomUUID();
+      state.files.set(id, { file, objectUrl: URL.createObjectURL(file) });
+      bytes += file.size;
+      row.push({ id });
+    }
+    if (row.length && !addPictures(row, target)) {
+      for (const { id } of row) {
+        URL.revokeObjectURL(state.files.get(id).objectUrl);
+        state.files.delete(id);
+      }
+      say('Не удалось вставить изображение в текущую позицию.', true);
+      return;
+    }
+    closeUrl();
+    if (skipped || row.length !== images.length) {
+      say('Часть файлов пропущена. Допустимо до 10 МБ на изображение и до 30 МБ на черновик.', true);
+    } else if (row.length) say('Изображения добавлены в черновик.');
+    update();
+  }
+
+  function closeUrl() {
+    urlBar.hidden = true;
+    urlBar.dataset.action = '';
+    delete urlBar.dataset.id;
+    urlField.value = '';
+    urlLabel.value = '';
+    if (state) state.addToLine = null;
+  }
+
+  function showUrl(action, id, row) {
+    rememberSelection();
+    urlBar.hidden = false;
+    urlBar.dataset.action = action;
+    urlLabel.hidden = action !== 'link';
+    chooseFiles.hidden = action !== 'media';
+    mediaHelp.hidden = action !== 'media';
+    state.addToLine = row;
+    urlField.placeholder = action === 'media' ? 'URL изображений через пробел' : 'https://…';
+    if (id) urlBar.dataset.id = id;
+    if (action === 'link') {
+      const selected = state.range?.startContainer;
+      const link = (selected?.nodeType === 1 ? selected : selected?.parentElement)?.closest('a');
+      if (link && canvas.contains(link) && !link.closest('[data-images]')) {
+        const range = document.createRange();
+        range.selectNode(link);
+        state.range = range;
+        urlField.value = link.getAttribute('href');
+        urlLabel.value = link.textContent;
+      } else urlLabel.value = state.range?.toString() ?? '';
+    }
+    urlField.focus();
+  }
+
+  function refreshRows() {
+    for (const node of canvas.querySelectorAll('.media-row')) {
+      const row = core.mediaLine(node.dataset.images, origin, state.known);
+      if (row) node.replaceChildren(...pictureRow(row, true).childNodes);
+    }
+    if (state.mode === 'preview') renderPreview(value());
+  }
+
+  function submitUrl() {
+    const action = urlBar.dataset.action;
+    const urls = urlField.value.trim().split(/\s+/u).map(url => core.safeUrl(url, origin));
+    if (!urls.every(Boolean) || (action !== 'media' && urls.length !== 1)) {
+      say('Укажите корректный адрес HTTP(S). Для строки изображений разделяйте адреса пробелами.', true);
+      return;
+    }
+    if (action === 'resolve') {
+      const local = state.files.get(urlBar.dataset.id);
+      local.view = urls[0];
+      state.known.add(urls[0]);
+      refreshRows();
+    } else if (action === 'link') {
+      const link = element('a', { href: urls[0], textContent: urlLabel.value || urls[0], rel: 'noopener noreferrer' });
+      if (!insertFragment(link)) { say('Не удалось вставить ссылку.', true); return; }
+    } else {
+      for (const url of urls) state.known.add(url);
+      if (!addPictures(urls.map(url => ({ url })))) { say('Не удалось вставить строку изображений.', true); return; }
+    }
+    closeUrl();
+    say();
+    update();
+  }
+
+  function rowLine(node) {
+    const rows = [...canvas.querySelectorAll('[data-images]')];
+    const lines = value().split('\n').flatMap((line, index) => core.mediaLine(line, origin, state.known) ? [index] : []);
+    return lines[rows.indexOf(node)];
+  }
+
+  function focusLine(index) {
+    const range = document.createRange();
+    range.selectNodeContents(canvas.children[index] ?? canvas);
+    range.collapse(false);
+    state.range = range;
+    restoreSelection();
+  }
+
+  function replaceVisual(lines, index) {
+    setVisual(lines.join('\n'));
+    focusLine(index);
+    record();
+  }
+
+  function formatSelection(style, value, heading = false) {
+    const range = restoreSelection();
+    if (range.collapsed && style === 'color') {
+      document.execCommand('foreColor', false, value);
+      say();
+      return;
+    }
+    if (range.collapsed || !range.toString().trim() || range.cloneContents().querySelector('[data-images]')) {
+      say('Выделите текст, чтобы применить форматирование.', true);
+      return;
+    }
+    const span = element(heading ? 'b' : 'span');
+    span.style[style] = value;
+    const selected = range.cloneContents();
+    for (const node of selected.querySelectorAll('[style]')) node.style[style] = '';
+    if (style === 'color') for (const node of selected.querySelectorAll('[color]')) node.removeAttribute('color');
+    span.append(selected);
+    const length = range.toString().length;
+    if (!insertFragment(span, range)) { say('Не удалось применить форматирование.', true); return; }
+    // Keep the affected text selected so consecutive toolbar actions target it.
+    const selection = getSelection();
+    const end = selection.getRangeAt(0).cloneRange();
+    const walker = document.createTreeWalker(canvas, NodeFilter.SHOW_TEXT, {
+      acceptNode: node => node.parentElement.closest('[data-images]') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+    });
+    let remaining = length;
+    let previous;
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (end.comparePoint(node, 0) > 0) break;
+      previous = node;
+    }
+    if (previous) {
+      const start = end.cloneRange();
+      let offset = end.startContainer === previous ? end.startOffset : previous.length;
+      walker.currentNode = previous;
+      while (offset < remaining && walker.previousNode()) {
+        remaining -= offset;
+        offset = walker.currentNode.length;
+      }
+      start.setStart(walker.currentNode, Math.max(0, offset - remaining));
+      selection.removeAllRanges();
+      selection.addRange(start);
+      rememberSelection();
+    }
+    say();
+    update();
+  }
+
+  function position(node, offset) {
+    const prefix = document.createRange();
+    prefix.selectNodeContents(canvas);
+    prefix.setEnd(node, offset);
+    const fragment = prefix.cloneContents();
+    const before = core.visualSource(fragment, origin);
+    const last = fragment.lastChild;
+    // A caret immediately after an image belongs to the following line.
+    const atNewLine = node === canvas && last?.dataset?.images;
+    const lines = before.split('\n');
+    const display = atNewLine ? '' : lines.at(-1);
+    const [{ parts }] = core.inlineLines(display, origin, state.known);
+    return { line: lines.length - 1 + (atNewLine ? 1 : 0), offset: parts.reduce((total, part) => total + part.text.length, 0) };
+  }
+
+  function lineAction(action) {
+    const range = restoreSelection();
+    const from = position(range.startContainer, range.startOffset).line;
+    const to = position(range.endContainer, range.endOffset).line;
+    const text = core.visualSource(canvas, origin);
+    if (text.split('\n').slice(from, to + 1).some(line => core.mediaLine(line, origin, state.known))) {
+      say('Выберите текстовую строку.', true);
+      return;
+    }
+    if (action === 'separator') {
+      const fragment = document.createDocumentFragment();
+      const bar = element('div', { textContent: core.separator });
+      fragment.append(bar);
+      appendTypingLine(fragment, range);
+      insertFragment(fragment, range);
+    } else {
+      setVisual(core.numberedOrQuoted(text, from, to, action));
+      const range = document.createRange();
+      range.selectNodeContents(canvas.children[from] ?? canvas);
+      range.collapse(false);
+      state.range = range;
+      restoreSelection();
+      record();
+    }
+    say();
+    update();
+  }
+
+  function lineStyle(style) {
+    const range = restoreSelection();
+    const first = position(range.startContainer, range.startOffset).line;
+    const last = position(range.endContainer, range.endOffset).line;
+    const lines = value().split('\n');
+    for (let index = first; index <= last && index < lines.length; index++) {
+      const line = lines[index];
+      if (!line || core.mediaLine(line, origin, state.known)) continue;
+      if (style === 'normal') lines[index] = core.plainLine(line, origin);
+      else if (style === 'clear-color') lines[index] = line.replace(/\[color=#[\da-f]{6}\]|\[\/color\]/gi, '');
+      else if (style === 'code') {
+        const text = core.plainLine(line, origin);
+        if (!/\[\/code\]/i.test(text)) lines[index] = `[code]${text}[/code]`;
+      } else {
+        const match = /^(>> ?)?([\s\S]*)$/.exec(line);
+        const content = match[2].replace(/\[size=\d+\]|\[\/size\]/gi, '');
+        const size = { heading: 24, section: 18, caption: 12 }[style] ?? style;
+        const bold = style === 'heading' || style === 'section';
+        lines[index] = (match[1] ?? '') + `[size=${size}]${bold ? `[b]${content}[/b]` : content}[/size]`;
+      }
+    }
+    replaceVisual(lines, last);
+    if (style === 'normal') document.execCommand('removeFormat');
+    say();
+  }
+
+  function preset(type, key) {
+    const range = restoreSelection();
+    const first = position(range.startContainer, range.startOffset).line;
+    const last = position(range.endContainer, range.endOffset).line;
+    const lines = value().split('\n');
+    let start = Math.min(first, lines.length - 1);
+    let remove = Number(!lines[start]);
+    let body;
+    if (type === 'callout' && /^>>/.test(lines[start])) {
+      while (start > 0 && /^>>/.test(lines[start - 1])) start--;
+      let end = start;
+      while (end < lines.length && /^>>/.test(lines[end])) end++;
+      const previous = lines.slice(start, end).map(line => line.replace(/^>> ?/, ''));
+      if (Object.values(core.callouts).some(item => core.plainLine(previous[0], origin) === item.title.toUpperCase())) previous.shift();
+      body = previous.join('\n') || undefined;
+      remove = end - start;
+    } else if (type === 'callout' && !range.collapsed &&
+      !lines.slice(start, last + 1).some(line => core.mediaLine(line, origin, state.known))) {
+      remove = last - start + 1;
+      body = lines.slice(start, last + 1).join('\n');
+    } else if (lines[start]) start++;
+    const block = (type === 'callout' ? core.calloutSource(key, body) : core.templateSource(key)).split('\n');
+    lines.splice(start, remove, ...block, '');
+    replaceVisual(lines, start + (type === 'callout' ? 1 : 0));
+    const selectText = document.createRange();
+    selectText.selectNodeContents(canvas.children[start + (type === 'callout' ? 1 : 0)] ?? canvas);
+    state.range = selectText;
+    restoreSelection();
+    say();
+  }
+
+  function nextParagraph(event) {
+    if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    const selection = getSelection();
+    if (!selection?.rangeCount || !selection.isCollapsed || !canvas.contains(selection.anchorNode)) return;
+    const { line: index, offset } = position(selection.anchorNode, selection.anchorOffset);
+    const lines = value().split('\n');
+    const raw = lines[index];
+    if (!raw || core.mediaLine(raw, origin, state.known)) return;
+    const [row] = core.inlineLines(raw, origin);
+    const display = row.parts.map(part => part.text).join('');
+    if (offset < display.length) return;
+    const list = /^( *)([•□✓]|\d+\.) +/.exec(display);
+    if (!row.quote && !list && !row.parts.some(part => part.marks.length)) return;
+    event.preventDefault();
+    if ((row.quote && !display.trim()) || (list && !display.slice(list[0].length).trim())) {
+      lines[index] = '';
+      replaceVisual(lines, index);
+      return;
+    }
+    const next = row.quote ? '>> ' : list ? list[1] +
+      (/\d/.test(list[2]) ? (parseInt(list[2], 10) + 1) + '. ' : (list[2] === '✓' ? '□' : list[2]) + ' ') : '';
+    lines.splice(index + 1, 0, next);
+    replaceVisual(lines, index + 1);
+  }
+
+  function chooseColor(color) {
+    picker.value = color.toLowerCase();
+    hex.value = color.toUpperCase();
+    formatSelection('color', color);
+  }
+
+  async function uploadFiles() {
+    const current = state;
+    if (current.uploading) return;
+    const folderId = folder.value.trim();
+    if (!disk.validId(folderId)) { say('Укажите числовой ID папки Диска.', true); folder.focus(); return; }
+    const sameSession = () => current.account && composer.account(window) === current.account &&
+      current.native.isConnected && composer.context(window, current.native) === current.key;
+    if (!sameSession()) {
+      say('Для загрузки на Диск нужна активная сессия портала.', true);
+      return;
+    }
+    const pending = usedFiles(value()).filter(id => !current.files.get(id).view && !current.files.get(id).diskId);
+    current.uploading = true;
+    upload.disabled = true;
+    let count = 0;
+    let failure;
+    try {
+      for (const id of pending) {
+        if (state !== current || !sameSession()) throw Error('Сессия или чат изменились. Проверьте уже загруженные файлы.');
+        say(`Диск загружает изображение ${count + 1} из ${pending.length}…`);
+        const local = current.files.get(id);
+        local.uploading = true;
+        local.error = '';
+        refreshRows();
+        try {
+          const result = await disk.upload(local.file, folderId, {
+            origin, call: (method, params) => disk.sessionRest(window, method, params), fetch: window.fetch.bind(window)
+          });
+          local.diskId = result.id;
+          local.view = result.url;
+        } catch (error) {
+          local.error = error.message;
+          throw error;
+        } finally {
+          local.uploading = false;
+          if (state === current) refreshRows();
+        }
+        count++;
+        if (state === current) {
+          save();
+        }
+      }
+    } catch (error) { failure = error.message; }
+    finally {
+      current.uploading = false;
+      if (state === current) {
+        update();
+        if (count) delivery.hidden = true;
+        const needsLink = pending.some(id => current.files.get(id).diskId && !current.files.get(id).view);
+        say(failure ?? (needsLink ? 'Диск вернул ID. Укажите ссылку для просмотра у изображения.' : `Загружено изображений: ${count}.`), Boolean(failure));
+      }
+    }
+  }
+
+  function notice(text) {
+    handoffNotice.textContent = text;
+    handoffNotice.hidden = false;
+    setTimeout(() => { if (handoffNotice.textContent === text) handoffNotice.hidden = true; }, 12000);
+  }
+
+  function showDelivery(copy, pending) {
+    state.delivery = copy ? 'copy' : 'apply';
+    const local = pending.length > 0;
+    const png = pending.length === 1 && pending[0].file.type.toLowerCase() === 'image/png' && typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write;
+    deliveryNote.textContent = local ?
+      (copy ? 'Локальные изображения нельзя перенести в BBCode без ссылки. Можно скопировать текст, сохранив изображения в черновике.' :
+        'Для отправки файла используйте штатное вложение. Для показа прямо в тексте загрузите изображение на Диск.') :
+      'Проверьте открытый диалог. Подтверждение вставит текст в поле, из которого был открыт редактор.';
+    confirmDelivery.textContent = copy ? 'Копировать текст' : local ? 'Перенести текст' : 'Подтвердить перенос';
+    const text = core.serializeMedia(value(), knownAttachments(), origin, state.known, true);
+    confirmDelivery.disabled = !text.trim() && (copy || Boolean(png));
+    nativeImage.hidden = copy || !png;
+    delivery.querySelector('[data-action=disk-options]').hidden = !local;
+    deliveryDownloads.replaceChildren(...pending.map(item => element('a', { textContent: item.file.name, href: item.objectUrl, download: item.file.name })));
+    delivery.hidden = false;
+    (nativeImage.hidden ? confirmDelivery : nativeImage).focus();
+    say(local ? 'Загрузите изображения или выберите способ переноса.' : '');
+  }
+
+  async function transfer(copy, confirm = false, attach = false) {
+    const current = state;
+    if (current.transferring || current.uploading) return;
+    let primaryNotice = 'Черновик перенесён. Отправьте его штатной кнопкой Битрикс24.';
+    try {
+      const pending = usedFiles(value()).map(id => current.files.get(id)).filter(local => !local.view);
+      if (!confirm && (pending.length || (!copy && !current.key))) {
+        showDelivery(copy, pending);
+        return;
+      }
+      const text = core.outgoing(value(), knownAttachments(), origin, state.known, confirm);
+      if (!text.trim() && (copy || (!current.base && !attach && !pending.length))) throw Error('Введите текст или добавьте изображение.');
+      current.transferring = true;
+      update();
+      if (copy) {
+        try {
+          await navigator.clipboard.writeText(text);
+          if (state === current) { delivery.hidden = true; say('BBCode скопирован.'); }
+        } catch {
+          if (state !== current) return;
+          // Keep the draft and expose the outgoing text when clipboard writes are restricted.
+          manualCopy.hidden = false;
+          manualCopy.value = text;
+          manualCopy.focus();
+          manualCopy.select();
+          say('Нажмите Ctrl+C, чтобы скопировать BBCode.');
+        }
+      } else {
+        if (composer.account(window) !== current.account || location.href !== current.location) throw Error('Диалог изменился. Откройте редактор из нужного чата.');
+        composer.verifyHandoff(window, current.native, current.key, current.base, text, confirm);
+        if (attach) {
+          const [image] = pending;
+          try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': image.file })]); }
+          catch { throw Error('Браузер не записал изображение в буфер. Скачайте оригинал и добавьте его скрепкой в чате.'); }
+          if (state !== current) return;
+          primaryNotice = 'Изображение в буфере. Нажмите Ctrl+V в поле чата и проверьте подпись в окне вложения.';
+        } else if (pending.length) primaryNotice = 'Добавьте скачанные оригиналы через скрепку в чате. Они сохранены в редакторе.';
+        if (composer.account(window) !== current.account || location.href !== current.location) throw Error('Диалог изменился. Откройте редактор из нужного чата.');
+        // A modal makes the native composer inert until it closes.
+        dialog.close();
+        try { composer.handoff(window, current.native, current.key, current.base, text, confirm); }
+        catch (error) { dialog.showModal(); throw error; }
+        current.handoff = text;
+        close(true);
+        notice(primaryNotice);
+      }
+    } catch (error) { if (state === current) say(error.message, true); }
+    finally {
+      current.transferring = false;
+      if (state === current) update();
+    }
+  }
+
+  const commands = new Set(styles.map(([, action]) => action));
+  dialog.addEventListener('click', event => {
+    const control = event.target.closest('button[data-action]');
+    if (!control || !state?.ready) return;
+    const action = control.dataset.action;
+    if (commands.has(action)) {
+      restoreSelection();
+      document.execCommand(action);
+      return;
+    }
+    switch (action) {
+      case 'undo': case 'redo': stepHistory(action === 'undo' ? -1 : 1); break;
+      case 'close':
+        if (state.uploading || state.transferring) say('Дождитесь завершения операции.');
+        else close();
+        break;
+      case 'visual': case 'source': case 'preview': mode(action); break;
+      case 'wide': case 'narrow': preview.toggleAttribute('data-narrow', action === 'narrow'); mode('preview'); break;
+      case 'quote': case 'bullet': case 'number': case 'separator': lineAction(action); break;
+      case 'link': case 'media': showUrl(action); break;
+      case 'resolve': showUrl(action, control.dataset.id); break;
+      case 'append-row': showUrl('media', null, rowLine(control.closest('[data-images]'))); break;
+      case 'url-cancel': closeUrl(); restoreSelection(); break;
+      case 'files': files.click(); break;
+      case 'upload': void uploadFiles(); break;
+      case 'apply': void transfer(false); break;
+      case 'copy': void transfer(true); break;
+      case 'confirm-text': void transfer(state.delivery === 'copy', true); break;
+      case 'native-image': void transfer(false, true, true); break;
+      case 'disk-options':
+        state.diskOptions = true;
+        if (diskBar.hidden) {
+          say('Для уже загруженных файлов укажите ссылку просмотра рядом с изображением.');
+          mode('visual');
+        } else {
+          diskBar.scrollIntoView({ block: 'nearest' });
+          folder.focus();
+        }
+        break;
+      case 'recover': restoreDraft(); break;
+      case 'palette':
+        paletteBar.hidden = !paletteBar.hidden;
+        colorToggle.setAttribute('aria-expanded', String(!paletteBar.hidden));
+        break;
+      case 'swatch': chooseColor(control.dataset.color); break;
+      case 'clear-color': lineStyle(action); break;
+      case 'color':
+        if (/^#[\da-f]{6}$/i.test(hex.value)) chooseColor(hex.value);
+        else say('Введите цвет в формате #RRGGBB.', true);
+        break;
+      case 'split-row': case 'caption-row': case 'remove-image': {
+        const index = rowLine(control.closest('[data-images]'));
+        const lines = value().split('\n');
+        const row = core.mediaLine(lines[index] ?? '', origin, state.known);
+        if (!row) break;
+        if (action === 'remove-image') {
+          row.splice(Number(control.closest('figure').dataset.position), 1);
+          lines[index] = core.mediaSource(row);
+          replaceVisual(lines, index + 1);
+        } else if (action === 'split-row') {
+          lines.splice(index, 1, ...row.map(image => core.mediaSource([image])));
+          replaceVisual(lines, index + row.length);
+        } else {
+          lines.splice(index + 1, 0, '[size=12]Подпись[/size]');
+          replaceVisual(lines, index + 1);
+          const range = document.createRange();
+          range.selectNodeContents(canvas.children[index + 1]);
+          state.range = range;
+          restoreSelection();
+        }
+        break;
+      }
+      case 'remove-row': {
+        const row = control.closest('[data-images]');
+        const range = document.createRange();
+        range.selectNode(row);
+        state.range = range;
+        restoreSelection();
+        document.execCommand('delete');
+        update();
+        break;
+      }
+    }
+  });
+  toolbar.addEventListener('mousedown', event => { if (event.target.closest('button')) event.preventDefault(); });
+  dialog.addEventListener('pointerdown', rememberSelection);
+  document.addEventListener('selectionchange', rememberSelection);
+  for (const type of ['keydown', 'keyup', 'input', 'paste', 'drop']) {
+    dialog.addEventListener(type, event => event.stopPropagation());
+  }
+  dialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    if (state.uploading || state.transferring) say('Дождитесь завершения операции.');
+    else close();
+  });
+  sizes.addEventListener('change', () => {
+    if (/^\d+$/.test(sizes.value) && state.range && !state.range.collapsed) formatSelection('fontSize', sizes.value + 'px');
+    else if (sizes.value) lineStyle(sizes.value);
+    sizes.value = '';
+  });
+  accent.addEventListener('change', () => {
+    if (accent.value) preset(...accent.value.split(':'));
+    accent.value = '';
+  });
+  extras.addEventListener('change', () => {
+    if (extras.value === 'code') lineStyle('code');
+    else if (extras.value === 'link') showUrl('link');
+    else if (extras.value) lineAction(extras.value);
+    extras.value = '';
+  });
+  picker.addEventListener('change', () => chooseColor(picker.value));
+  urlBar.addEventListener('submit', event => { event.preventDefault(); submitUrl(); });
+  files.addEventListener('change', () => { addFiles(files); files.value = ''; });
+  canvas.addEventListener('input', event => { rememberSelection(); record(event); });
+  canvas.addEventListener('keydown', event => {
+    nextParagraph(event);
+    if ((!event.ctrlKey && !event.metaKey) || event.altKey || event.shiftKey) return;
+    const command = { b: 'bold', i: 'italic', u: 'underline' }[event.key.toLowerCase()];
+    if (!command) return;
+    event.preventDefault();
+    document.execCommand(command);
+  });
+  source.addEventListener('input', record);
+  for (const editor of [canvas, source]) {
+    editor.addEventListener('keydown', event => {
+      if ((!event.ctrlKey && !event.metaKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'z' && key !== 'y') return;
+      event.preventDefault();
+      stepHistory(key === 'y' || event.shiftKey ? 1 : -1);
+    });
+    editor.addEventListener('beforeinput', event => {
+      if (!['historyUndo', 'historyRedo'].includes(event.inputType)) return;
+      if (event.cancelable) {
+        event.preventDefault();
+        stepHistory(event.inputType === 'historyUndo' ? -1 : 1);
+      }
+    });
+  }
+  folder.addEventListener('input', update);
+  function showImageError(event) {
+    if (!event.target.matches?.('img')) return;
+    event.target.hidden = true;
+    event.target.closest('figure')?.querySelector('.broken')?.removeAttribute('hidden');
+  }
+  function applyCover(event) {
+    const image = event.target;
+    const row = image.closest?.('.media-row');
+    if (!image.matches?.('img') || !row?.querySelector('.media-list.single') ||
+      image.naturalWidth < 2.2 * image.naturalHeight || !image.naturalHeight) return;
+    row.classList.add('is-cover');
+    const label = row.querySelector('.media-layout');
+    if (label) label.textContent = 'Широкая обложка';
+  }
+  canvas.addEventListener('load', applyCover, true);
+  preview.addEventListener('load', applyCover, true);
+  canvas.addEventListener('error', showImageError, true);
+  preview.addEventListener('error', showImageError, true);
+  canvas.addEventListener('click', event => {
+    if (event.target.closest('a') && !event.target.closest('[data-images]')) event.preventDefault();
+  });
+  canvas.addEventListener('paste', event => {
+    event.preventDefault();
+    const transfer = event.clipboardData;
+    const media = core.collectImages(transfer);
+    if (media.images.length || media.skipped) { addFiles(transfer); return; }
+    const text = transfer?.getData('text/plain')?.replace(/\r\n?/g, '\n');
+    if (!text) return;
+    rememberSelection();
+    if (core.mediaLine(text, origin, state.known) && !text.includes('\n')) {
+      addPictures(core.mediaLine(text, origin, state.known));
+    } else document.execCommand('insertText', false, text);
+  });
+  const imageDrag = 'application/x-betterbitrix-image';
+  const droppable = event => [...(event.dataTransfer?.types ?? [])].some(type => ['Files', 'text/uri-list', 'text/plain', imageDrag].includes(type));
+  canvas.addEventListener('dragstart', event => {
+    const figure = event.target.closest('figure[data-position]');
+    if (!figure || !event.dataTransfer) return;
+    const row = figure.closest('[data-images]');
+    state.drag = { line: rowLine(row), index: Number(figure.dataset.position) };
+    event.dataTransfer.setData(imageDrag, '1');
+    event.dataTransfer.effectAllowed = 'move';
+  });
+  canvas.addEventListener('dragend', () => { if (state) state.drag = null; });
+  canvas.addEventListener('dragover', event => { if (droppable(event)) event.preventDefault(); });
+  canvas.addEventListener('drop', event => {
+    event.preventDefault();
+    if (!droppable(event)) return;
+    const target = event.target.closest('.media-row');
+    const index = target ? rowLine(target) : null;
+    const join = Boolean(target && event.target.closest('.media-list'));
+    const at = document.caretPositionFromPoint?.(event.clientX, event.clientY, { shadowRoots: [shadow] });
+    if (at && canvas.contains(at.offsetNode) && !at.offsetNode.parentElement?.closest('[data-images]')) {
+      const range = document.createRange();
+      range.setStart(at.offsetNode, at.offset);
+      range.collapse(true);
+      state.range = range;
+    }
+    if (event.dataTransfer.getData(imageDrag) && state.drag) {
+      const { line: from, index: oldIndex } = state.drag;
+      const lines = value().split('\n');
+      const fromRow = core.mediaLine(lines[from] ?? '', origin, state.known);
+      if (!fromRow?.[oldIndex]) return;
+      const to = index ?? (state.range && canvas.contains(state.range.startContainer) ?
+        position(state.range.startContainer, state.range.startOffset).line : lines.length);
+      const [image] = fromRow.splice(oldIndex, 1);
+      const atFigure = event.target.closest('figure[data-position]');
+      let destination = atFigure ? Number(atFigure.dataset.position) +
+        Number(event.clientX >= atFigure.getBoundingClientRect().left + atFigure.getBoundingClientRect().width / 2) : Infinity;
+      if (from === to && join && destination > oldIndex) destination--;
+      lines[from] = fromRow.length ? core.mediaSource(fromRow) : null;
+      if (join) {
+        const row = to === from ? fromRow : core.mediaLine(lines[to] ?? '', origin, state.known);
+        row.splice(destination, 0, image);
+        lines[to] = core.mediaSource(row);
+      } else lines.splice(Math.min(to + 1, lines.length), 0, core.mediaSource([image]));
+      state.drag = null;
+      replaceVisual(lines.filter(line => line !== null), Math.min(to + 1, lines.length));
+      return;
+    }
+    if (target && !join) {
+      const range = document.createRange();
+      range.setStartAfter(target);
+      range.collapse(true);
+      state.range = range;
+    }
+    const media = core.collectImages(event.dataTransfer);
+    if (media.images.length || media.skipped) { addFiles(event.dataTransfer, join ? index : null); return; }
+    const text = event.dataTransfer.getData('text/uri-list').split(/\r?\n/).filter(line => !line.startsWith('#')).join(' ').trim() ||
+      event.dataTransfer.getData('text/plain');
+    if (!text) return;
+    const row = core.mediaLine(text, origin, state.known);
+    if (row) addPictures(row, join ? index : null);
+    else { restoreSelection(); document.execCommand('insertText', false, text); }
+  });
+
+  function scan() {
+    scanFrame = 0;
+    const visible = new Set(composer.composers(document));
+    for (const [native, mount] of mounts) {
+      if (!visible.has(native)) { mount.remove(); mounts.delete(native); }
+    }
+    for (const native of visible) {
+      if (mounts.has(native)) continue;
+      const anchor = native.closest('.bx-im-textarea__container, .bx-im-chat-textarea__container') ?? native;
+      const mount = attachShadow();
+      mount.host.dataset.betterbitrixEditor = 'launch';
+      const launch = button('Редактор', 'launch', 'launch', 'Открыть визуальный редактор сообщения');
+      launch.addEventListener('click', event => { event.stopPropagation(); void open(native, launch); });
+      mount.shadow.append(launch);
+      anchor.after(mount.host);
+      mounts.set(native, mount.host);
+    }
+  }
+  function scheduleScan() {
+    if (!scanFrame) scanFrame = requestAnimationFrame(scan);
+  }
+  new MutationObserver(scheduleScan).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('focusin', scheduleScan);
+  window.addEventListener('pagehide', save);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+  scan();
+})();

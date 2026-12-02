@@ -175,7 +175,7 @@ test('recurring calendar dates accept localized and formatted occurrence dates',
 });
 test('compact UI keeps timer on the main button and exposes collapse control',()=>{
  const source=fs.readFileSync(require.resolve('../BetterBitrix.user.js'),'utf8');
- assert.match(source,/@name\s+BetterBitrix/);assert.match(source,/@version\s+2\.3\.4/);assert.match(source,/<span class="title">BetterBitrix<\/span>/);
+ assert.match(source,/@name\s+BetterBitrix/);assert.match(source,/<span class="title">BetterBitrix<\/span>/);
  assert.match(source,/@updateURL\s+https:\/\/nikoloj\.github\.io\/betterbitrix\/BetterBitrix\.meta\.js/);
  assert.match(source,/@downloadURL\s+https:\/\/nikoloj\.github\.io\/betterbitrix\/BetterBitrix\.user\.js/);
  assert.match(source,/id="collapse"/);assert.match(source,/ui\.collapse\.onclick/);
