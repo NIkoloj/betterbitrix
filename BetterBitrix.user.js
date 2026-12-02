@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterBitrix
 // @namespace    local.bitrix-eight-hours
-// @version      2.4.3
+// @version      2.4.4
 // @description  Рабочий таймер, созвоны и визуальный редактор сообщений Bitrix.
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @supportURL   https://github.com/NIkoloj/betterbitrix/issues
@@ -1019,10 +1019,10 @@
       const messageLimit = 20000;
       const separator = '────────────────';
       const callouts = {
-        info: { title: 'Информация', color: '#4799DC' },
-        important: { title: 'Важно', color: '#D49B32' },
+        info: { title: 'Информация', color: '#4799DC', symbol: 'ⓘ' },
+        important: { title: 'Важно', color: '#D49B32', symbol: '⚠' },
         decision: { title: 'Решение', color: '#36A269' },
-        critical: { title: 'Критично', color: '#D95B5B' }
+        critical: { title: 'Критично', color: '#D95B5B', symbol: '✕' }
       };
       const palette = [...Object.values(callouts), { title: 'Контекст', color: '#9299A5' }];
       const templates = {
@@ -1208,6 +1208,12 @@
             return;
           }
           if (node.nodeType !== 1) return;
+          if (/^[1-9]\d{0,14}$/.test(node.dataset.diskAttachment ?? '')) {
+            if (blockEnd || current().length) next();
+            add(`[disk=${node.dataset.diskAttachment}]`, []);
+            blockEnd = true;
+            return;
+          }
           if (node.dataset.images) {
             if (blockEnd || current().length) next();
             const row = mediaLine(node.dataset.images, origin, new Set(node.dataset.images.split('\u2003')));
@@ -1273,7 +1279,8 @@
 
       function calloutSource(kind, body = 'Пояснение') {
         const item = callouts[kind];
-        return [`>>[color=${item.color}][b]${item.title.toUpperCase()}[/b][/color]`, ...body.split('\n').map(line => '>>' + line)].join('\n');
+        const title = [item.symbol, item.title.toUpperCase()].filter(Boolean).join(' ');
+        return [`>>[color=${item.color}][b]${title}[/b][/color]`, ...body.split('\n').map(line => '>>' + line)].join('\n');
       }
 
       function templateSource(kind) {
@@ -1343,6 +1350,9 @@
 
       const core = typeof window === 'undefined' ? require('./core.js') : editorModules.core;
       const validId = value => /^[1-9]\d{0,14}$/.test(String(value ?? ''));
+      const imageMime = /^image\/(?:png|jpe?g|gif|webp|avif|bmp|x-ms-bmp)(?:\s*;|$)/i;
+      const binaryMime = /^(?:(?:application|binary)\/octet-stream|application\/(?:x-download|download|force-download))(?:\s*;|$)/i;
+      const linkRevision = 2;
       let restClient;
 
       function loadRest(page) {
@@ -1394,27 +1404,57 @@
         const href = core.safeUrl(value, origin);
         if (!href || !validId(id)) return null;
         const url = new URL(href);
-        return url.origin === origin && new RegExp(`^/disk/showFile/${id}/?$`, 'i').test(url.pathname) &&
+        return url.origin === origin && new RegExp(`^/disk/(?:showFile|downloadFile)/${id}/?$`, 'i').test(url.pathname) &&
           ![...url.searchParams.keys()].some(key => /^(?:token|key|password)$/i.test(key)) ? href : null;
+      }
+
+      function imageHeader(bytes) {
+        const text = new TextDecoder('latin1').decode(bytes);
+        return (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) ||
+          (bytes[0] === 0x89 && text.slice(1, 8) === 'PNG\r\n\x1a\n') || text.startsWith('GIF87a') || text.startsWith('GIF89a') ||
+          (text.startsWith('RIFF') && text.slice(8, 12) === 'WEBP') ||
+          (text.slice(4, 8) === 'ftyp' && /^(?:avif|avis)$/.test(text.slice(8, 12))) ||
+          (bytes.length >= 14 && text.startsWith('BM') && bytes.slice(6, 10).every(byte => byte === 0));
+      }
+
+      async function checkRange(response) {
+        const type = response.headers.get('Content-Type') ?? '';
+        const reader = response.body?.getReader();
+        try {
+          if (!response.ok) return false;
+          if (imageMime.test(type)) return true;
+          if (!reader || (type && !binaryMime.test(type))) return false;
+          const sample = new Uint8Array(16);
+          let copied = 0;
+          while (copied < sample.length) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const chunk = value.subarray(0, sample.length - copied);
+            sample.set(chunk, copied);
+            copied += chunk.length;
+          }
+          return imageHeader(sample.subarray(0, copied));
+        } finally { void reader?.cancel().catch(() => {}); }
       }
 
       async function resolveView(id, filename, origin, fetch) {
         if (!validId(id)) return null;
-        // Bitrix documents this browser route separately from the REST download URL.
-        const url = new URL(`/disk/showFile/${id}/`, origin);
-        url.searchParams.set('ncc', '1');
-        if (filename) url.searchParams.set('filename', filename);
-        const options = { credentials: 'same-origin', redirect: 'error', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(10000) };
-        try {
-          let response = await fetch(url.href, { ...options, method: 'HEAD' });
-          if (response.status === 405 || response.status === 501 ||
-            (response.ok && !response.headers.get('Content-Type'))) {
-            response = await fetch(url.href, { ...options, method: 'GET', headers: { Range: 'bytes=0-63' } });
-            await response.body?.cancel().catch(() => {});
-          }
-          return response.ok && /^image\/(?:png|jpe?g|gif|webp|avif|bmp|x-ms-bmp)(?:\s*;|$)/i.test(response.headers.get('Content-Type') ?? '') ?
-            url.href : null;
-        } catch { return null; }
+        // Both URLs are browser-session endpoints exposed by Disk, separate from tokenized REST downloads.
+        for (const action of ['showFile', 'downloadFile']) {
+          const url = new URL(`/disk/${action}/${id}/`, origin);
+          url.searchParams.set('ncc', '1');
+          if (filename) url.searchParams.set('filename', filename);
+          const options = { credentials: 'same-origin', redirect: 'error', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(7000) };
+          try {
+            const head = await fetch(url.href, { ...options, method: 'HEAD' });
+            if (head.ok && imageMime.test(head.headers.get('Content-Type') ?? '')) return url.href;
+          } catch { /* Some portal configurations disallow HEAD. */ }
+          try {
+            const response = await fetch(url.href, { ...options, method: 'GET', headers: { Range: 'bytes=0-63' } });
+            if (await checkRange(response)) return url.href;
+          } catch { /* A login redirect or unreadable response is not a usable inline URL. */ }
+        }
+        return null;
       }
 
       async function upload(file, folderId, { origin, call, fetch, beforePost }) {
@@ -1445,12 +1485,12 @@
         if (!response.ok || raw.error || !validId(id)) throw uncertain();
 
         // REST download links may carry credentials. Use only a server-returned portal view URL.
-        const url = [result.urlShow, result.URL_SHOW, result.urlPreview, result.URL_PREVIEW]
+        const url = [result.urlShow, result.URL_SHOW, result.urlPreview, result.URL_PREVIEW, result.urlDownload, result.DOWNLOAD_URL]
           .map(value => viewUrl(value, id, origin)).find(Boolean) ?? null;
         return { id, url };
       }
 
-      const api = { upload, resolveView, viewUrl, validId, sessionRest };
+      const api = { upload, resolveView, viewUrl, validId, sessionRest, linkRevision };
       if (typeof window === 'undefined') module.exports = api;
       else editorModules.disk = api;
     })();
@@ -1954,6 +1994,7 @@
         .media-tools button { font-size: 12px; padding: 4px 7px; }
         .media-tools span { color: #495470; font-size: 12px; }
         .media-tools .media-layout { font-weight: 650; margin-right: 3px; }
+        .disk-attachment { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 4px; font-size: .9em; }
         .delivery { flex: none; border-top: 1px solid #dfe4f1; }
         .delivery a { color: #344cb2; }
         .handoff-notice {
@@ -2095,7 +2136,9 @@
       for (const [prefix, label, entries] of [['callout', 'Информационные блоки', core.callouts], ['template', 'Шаблоны сообщений', core.templates],
         ['example', 'Примеры сообщений', examples]]) {
         const options = element('optgroup', { label });
-        for (const [key, { title }] of Object.entries(entries)) options.append(new Option(title, `${prefix}:${key}`));
+        for (const [key, { title, symbol }] of Object.entries(entries)) {
+          options.append(new Option([symbol, title].filter(Boolean).join(' '), `${prefix}:${key}`));
+        }
         accent.append(options);
       }
       const extras = select('Дополнительное форматирование', [['', 'Ещё'], ['link', 'Ссылка'], ['quote', 'Цитата'],
@@ -2238,6 +2281,11 @@
               const resolve = button(local.diskId ? `Ссылка для файла №${local.diskId}` : 'Указать ссылку', 'resolve');
               resolve.dataset.id = image.id;
               controls.append(resolve);
+              if (local.diskId && local.error) {
+                const attach = button('Вставить вложение Диска', 'disk-attachment');
+                attach.dataset.id = image.id;
+                controls.append(attach);
+              }
             }
             const save = element('a', { href: objectUrl, download: local.file.name, textContent: 'Скачать оригинал' });
             if (local.view) controls.append(element('a', { href: local.view, target: '_blank', rel: 'noopener noreferrer', textContent: 'Ссылка Диска' }));
@@ -2261,6 +2309,16 @@
         for (const line of core.inlineLines(text, origin, state.known)) {
           if (line.gallery) {
             fragment.append(pictureRow(line.gallery, editable));
+            continue;
+          }
+          const attachment = !line.quote && line.parts.length === 1 && !line.parts[0].marks.length &&
+            /^\[disk=([1-9]\d{0,14})\]$/i.exec(line.parts[0].text.trim());
+          if (attachment) {
+            const row = element('div', { className: 'disk-attachment', contentEditable: 'false' });
+            row.dataset.diskAttachment = attachment[1];
+            row.append(element('span', { textContent: `Вложение Диска №${attachment[1]}` }));
+            if (editable) row.append(button('Убрать', 'remove-row'));
+            fragment.append(row);
             continue;
           }
           const block = element('div', { className: line.quote ? 'quote' : '' });
@@ -2400,8 +2458,8 @@
         current.acknowledged = null;
         const localIds = usedFiles(text);
         const savedState = JSON.stringify([text, current.handoff, current.handoffId, localIds.map(id => {
-          const { view, diskId, uncertain, error } = current.files.get(id);
-          return [id, view, diskId, uncertain, error];
+          const { view, diskId, uncertain, error, linkRevision } = current.files.get(id);
+          return [id, view, diskId, uncertain, error, linkRevision];
         })]);
         if (savedState === current.savedState) return current.pendingSave;
         current.savedState = savedState;
@@ -2409,8 +2467,8 @@
         const draft = text === current.base && !current.handoff ? null : {
           text, base: current.base, handoff: current.handoff, handoffId: current.handoffId, updatedAt: Date.now(), known: [...current.known],
           files: localIds.map(id => {
-            const { file, view, diskId, uncertain, error } = current.files.get(id);
-            return [id, { file, view, diskId, uncertain, error }];
+            const { file, view, diskId, uncertain, error, linkRevision } = current.files.get(id);
+            return [id, { file, view, diskId, uncertain, error, linkRevision }];
           })
         };
         current.hasDraft = Boolean(draft);
@@ -2553,11 +2611,12 @@
       function loadFiles(current, saved) {
         for (const [id, local] of saved?.files ?? []) {
           if (!core.collectImages({ files: [local.file] }).images.length) continue;
-          current.files.set(id, {
-            file: local.file, view: core.safeUrl(local.view, origin),
-            uncertain: local.uncertain === true, error: typeof local.error === 'string' ? local.error : '',
-            diskId: disk.validId(local.diskId) ? local.diskId : null, objectUrl: URL.createObjectURL(local.file)
-          });
+          const diskId = disk.validId(local.diskId) ? local.diskId : null;
+          const view = core.safeUrl(local.view, origin);
+          const error = (!diskId || local.linkRevision === disk.linkRevision) && typeof local.error === 'string' ? local.error : '';
+          current.files.set(id, { file: local.file, view, uncertain: !diskId && local.uncertain === true,
+            error, diskId, linkRevision: local.linkRevision, objectUrl: URL.createObjectURL(local.file) });
+          if (view) current.known.add(view);
         }
         for (const url of saved?.known ?? []) {
           const normalized = core.safeUrl(url, origin);
@@ -2931,7 +2990,8 @@
           let end = start;
           while (end < lines.length && /^>>/.test(lines[end])) end++;
           const previous = lines.slice(start, end).map(line => line.replace(/^>> ?/, ''));
-          if (Object.values(core.callouts).some(item => core.plainLine(previous[0], origin) === item.title.toUpperCase())) previous.shift();
+          const title = core.plainLine(previous[0], origin).replace(/^[ⓘ⚠✕]\uFE0F?\s*/u, '');
+          if (Object.values(core.callouts).some(item => title === item.title.toUpperCase())) previous.shift();
           body = previous.join('\n') || undefined;
           remove = end - start;
         } else if (type === 'callout' && !range.collapsed &&
@@ -2991,6 +3051,7 @@
         const active = uploadState(owner, id);
         if (active) {
           Object.assign(active.files.get(id), changes);
+          if (changes.view) active.known.add(changes.view);
           return save();
         }
         const patch = draft => {
@@ -3045,12 +3106,12 @@
           }
           if (!local.view) {
             const view = await disk.resolveView(local.diskId, local.file.name, origin, fetch);
-            if (!view) throw Error(`Файл №${local.diskId} на Диске. Портал пока не вернул изображение по внутренней ссылке.`);
-            await saveFileResult(owner, id, local, { view, error: '' });
+            if (!view) throw Error(`Файл №${local.diskId} на Диске. Портал не отдал изображение. Его можно вставить как вложение Диска.`);
+            await saveFileResult(owner, id, local, { view, error: '', linkRevision: disk.linkRevision });
           }
         } catch (error) {
           failure = error.message;
-          await saveFileResult(owner, id, local, { error: failure, uncertain: error.uncertain === true });
+          await saveFileResult(owner, id, local, { error: failure, uncertain: error.uncertain === true, linkRevision: disk.linkRevision });
         } finally {
           uploadJobs.delete(id);
           const active = uploadState(owner, id);
@@ -3212,6 +3273,20 @@
           case 'quote': case 'bullet': case 'number': case 'separator': lineAction(action); break;
           case 'link': case 'media': showUrl(action); break;
           case 'resolve': showUrl(action, control.dataset.id); break;
+          case 'disk-attachment': {
+            const id = control.dataset.id;
+            const file = state.files.get(id);
+            const index = rowLine(control.closest('[data-images]'));
+            const lines = value().split('\n');
+            const row = core.mediaLine(lines[index] ?? '', origin, state.known);
+            if (!file?.diskId || !row?.some(image => image.id === id)) break;
+            const remaining = row.filter(image => image.id !== id);
+            lines.splice(index, 1, ...(remaining.length ? [core.mediaSource(remaining)] : []));
+            if (!lines.includes(`[disk=${file.diskId}]`)) lines.unshift(`[disk=${file.diskId}]`);
+            replaceVisual(lines, index + 1);
+            say('Битрикс24 покажет вложение Диска над текстом.');
+            break;
+          }
           case 'append-row': showUrl('media', null, rowLine(control.closest('[data-images]'))); break;
           case 'url-cancel': closeUrl(); restoreSelection(); break;
           case 'files': files.click(); break;
@@ -3270,7 +3345,7 @@
             break;
           }
           case 'remove-row': {
-            const row = control.closest('[data-images]');
+            const row = control.closest('[data-images], [data-disk-attachment]');
             const range = document.createRange();
             range.selectNode(row);
             state.range = range;

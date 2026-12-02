@@ -92,7 +92,9 @@
   for (const [prefix, label, entries] of [['callout', 'Информационные блоки', core.callouts], ['template', 'Шаблоны сообщений', core.templates],
     ['example', 'Примеры сообщений', examples]]) {
     const options = element('optgroup', { label });
-    for (const [key, { title }] of Object.entries(entries)) options.append(new Option(title, `${prefix}:${key}`));
+    for (const [key, { title, symbol }] of Object.entries(entries)) {
+      options.append(new Option([symbol, title].filter(Boolean).join(' '), `${prefix}:${key}`));
+    }
     accent.append(options);
   }
   const extras = select('Дополнительное форматирование', [['', 'Ещё'], ['link', 'Ссылка'], ['quote', 'Цитата'],
@@ -235,6 +237,11 @@
           const resolve = button(local.diskId ? `Ссылка для файла №${local.diskId}` : 'Указать ссылку', 'resolve');
           resolve.dataset.id = image.id;
           controls.append(resolve);
+          if (local.diskId && local.error) {
+            const attach = button('Вставить вложение Диска', 'disk-attachment');
+            attach.dataset.id = image.id;
+            controls.append(attach);
+          }
         }
         const save = element('a', { href: objectUrl, download: local.file.name, textContent: 'Скачать оригинал' });
         if (local.view) controls.append(element('a', { href: local.view, target: '_blank', rel: 'noopener noreferrer', textContent: 'Ссылка Диска' }));
@@ -258,6 +265,16 @@
     for (const line of core.inlineLines(text, origin, state.known)) {
       if (line.gallery) {
         fragment.append(pictureRow(line.gallery, editable));
+        continue;
+      }
+      const attachment = !line.quote && line.parts.length === 1 && !line.parts[0].marks.length &&
+        /^\[disk=([1-9]\d{0,14})\]$/i.exec(line.parts[0].text.trim());
+      if (attachment) {
+        const row = element('div', { className: 'disk-attachment', contentEditable: 'false' });
+        row.dataset.diskAttachment = attachment[1];
+        row.append(element('span', { textContent: `Вложение Диска №${attachment[1]}` }));
+        if (editable) row.append(button('Убрать', 'remove-row'));
+        fragment.append(row);
         continue;
       }
       const block = element('div', { className: line.quote ? 'quote' : '' });
@@ -397,8 +414,8 @@
     current.acknowledged = null;
     const localIds = usedFiles(text);
     const savedState = JSON.stringify([text, current.handoff, current.handoffId, localIds.map(id => {
-      const { view, diskId, uncertain, error } = current.files.get(id);
-      return [id, view, diskId, uncertain, error];
+      const { view, diskId, uncertain, error, linkRevision } = current.files.get(id);
+      return [id, view, diskId, uncertain, error, linkRevision];
     })]);
     if (savedState === current.savedState) return current.pendingSave;
     current.savedState = savedState;
@@ -406,8 +423,8 @@
     const draft = text === current.base && !current.handoff ? null : {
       text, base: current.base, handoff: current.handoff, handoffId: current.handoffId, updatedAt: Date.now(), known: [...current.known],
       files: localIds.map(id => {
-        const { file, view, diskId, uncertain, error } = current.files.get(id);
-        return [id, { file, view, diskId, uncertain, error }];
+        const { file, view, diskId, uncertain, error, linkRevision } = current.files.get(id);
+        return [id, { file, view, diskId, uncertain, error, linkRevision }];
       })
     };
     current.hasDraft = Boolean(draft);
@@ -550,11 +567,12 @@
   function loadFiles(current, saved) {
     for (const [id, local] of saved?.files ?? []) {
       if (!core.collectImages({ files: [local.file] }).images.length) continue;
-      current.files.set(id, {
-        file: local.file, view: core.safeUrl(local.view, origin),
-        uncertain: local.uncertain === true, error: typeof local.error === 'string' ? local.error : '',
-        diskId: disk.validId(local.diskId) ? local.diskId : null, objectUrl: URL.createObjectURL(local.file)
-      });
+      const diskId = disk.validId(local.diskId) ? local.diskId : null;
+      const view = core.safeUrl(local.view, origin);
+      const error = (!diskId || local.linkRevision === disk.linkRevision) && typeof local.error === 'string' ? local.error : '';
+      current.files.set(id, { file: local.file, view, uncertain: !diskId && local.uncertain === true,
+        error, diskId, linkRevision: local.linkRevision, objectUrl: URL.createObjectURL(local.file) });
+      if (view) current.known.add(view);
     }
     for (const url of saved?.known ?? []) {
       const normalized = core.safeUrl(url, origin);
@@ -928,7 +946,8 @@
       let end = start;
       while (end < lines.length && /^>>/.test(lines[end])) end++;
       const previous = lines.slice(start, end).map(line => line.replace(/^>> ?/, ''));
-      if (Object.values(core.callouts).some(item => core.plainLine(previous[0], origin) === item.title.toUpperCase())) previous.shift();
+      const title = core.plainLine(previous[0], origin).replace(/^[ⓘ⚠✕]\uFE0F?\s*/u, '');
+      if (Object.values(core.callouts).some(item => title === item.title.toUpperCase())) previous.shift();
       body = previous.join('\n') || undefined;
       remove = end - start;
     } else if (type === 'callout' && !range.collapsed &&
@@ -988,6 +1007,7 @@
     const active = uploadState(owner, id);
     if (active) {
       Object.assign(active.files.get(id), changes);
+      if (changes.view) active.known.add(changes.view);
       return save();
     }
     const patch = draft => {
@@ -1042,12 +1062,12 @@
       }
       if (!local.view) {
         const view = await disk.resolveView(local.diskId, local.file.name, origin, fetch);
-        if (!view) throw Error(`Файл №${local.diskId} на Диске. Портал пока не вернул изображение по внутренней ссылке.`);
-        await saveFileResult(owner, id, local, { view, error: '' });
+        if (!view) throw Error(`Файл №${local.diskId} на Диске. Портал не отдал изображение. Его можно вставить как вложение Диска.`);
+        await saveFileResult(owner, id, local, { view, error: '', linkRevision: disk.linkRevision });
       }
     } catch (error) {
       failure = error.message;
-      await saveFileResult(owner, id, local, { error: failure, uncertain: error.uncertain === true });
+      await saveFileResult(owner, id, local, { error: failure, uncertain: error.uncertain === true, linkRevision: disk.linkRevision });
     } finally {
       uploadJobs.delete(id);
       const active = uploadState(owner, id);
@@ -1209,6 +1229,20 @@
       case 'quote': case 'bullet': case 'number': case 'separator': lineAction(action); break;
       case 'link': case 'media': showUrl(action); break;
       case 'resolve': showUrl(action, control.dataset.id); break;
+      case 'disk-attachment': {
+        const id = control.dataset.id;
+        const file = state.files.get(id);
+        const index = rowLine(control.closest('[data-images]'));
+        const lines = value().split('\n');
+        const row = core.mediaLine(lines[index] ?? '', origin, state.known);
+        if (!file?.diskId || !row?.some(image => image.id === id)) break;
+        const remaining = row.filter(image => image.id !== id);
+        lines.splice(index, 1, ...(remaining.length ? [core.mediaSource(remaining)] : []));
+        if (!lines.includes(`[disk=${file.diskId}]`)) lines.unshift(`[disk=${file.diskId}]`);
+        replaceVisual(lines, index + 1);
+        say('Битрикс24 покажет вложение Диска над текстом.');
+        break;
+      }
       case 'append-row': showUrl('media', null, rowLine(control.closest('[data-images]'))); break;
       case 'url-cancel': closeUrl(); restoreSelection(); break;
       case 'files': files.click(); break;
@@ -1267,7 +1301,7 @@
         break;
       }
       case 'remove-row': {
-        const row = control.closest('[data-images]');
+        const row = control.closest('[data-images], [data-disk-attachment]');
         const range = document.createRange();
         range.selectNode(row);
         state.range = range;

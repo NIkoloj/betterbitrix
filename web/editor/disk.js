@@ -3,6 +3,9 @@
 
   const core = typeof window === 'undefined' ? require('./core.js') : editorModules.core;
   const validId = value => /^[1-9]\d{0,14}$/.test(String(value ?? ''));
+  const imageMime = /^image\/(?:png|jpe?g|gif|webp|avif|bmp|x-ms-bmp)(?:\s*;|$)/i;
+  const binaryMime = /^(?:(?:application|binary)\/octet-stream|application\/(?:x-download|download|force-download))(?:\s*;|$)/i;
+  const linkRevision = 2;
   let restClient;
 
   function loadRest(page) {
@@ -54,27 +57,57 @@
     const href = core.safeUrl(value, origin);
     if (!href || !validId(id)) return null;
     const url = new URL(href);
-    return url.origin === origin && new RegExp(`^/disk/showFile/${id}/?$`, 'i').test(url.pathname) &&
+    return url.origin === origin && new RegExp(`^/disk/(?:showFile|downloadFile)/${id}/?$`, 'i').test(url.pathname) &&
       ![...url.searchParams.keys()].some(key => /^(?:token|key|password)$/i.test(key)) ? href : null;
+  }
+
+  function imageHeader(bytes) {
+    const text = new TextDecoder('latin1').decode(bytes);
+    return (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) ||
+      (bytes[0] === 0x89 && text.slice(1, 8) === 'PNG\r\n\x1a\n') || text.startsWith('GIF87a') || text.startsWith('GIF89a') ||
+      (text.startsWith('RIFF') && text.slice(8, 12) === 'WEBP') ||
+      (text.slice(4, 8) === 'ftyp' && /^(?:avif|avis)$/.test(text.slice(8, 12))) ||
+      (bytes.length >= 14 && text.startsWith('BM') && bytes.slice(6, 10).every(byte => byte === 0));
+  }
+
+  async function checkRange(response) {
+    const type = response.headers.get('Content-Type') ?? '';
+    const reader = response.body?.getReader();
+    try {
+      if (!response.ok) return false;
+      if (imageMime.test(type)) return true;
+      if (!reader || (type && !binaryMime.test(type))) return false;
+      const sample = new Uint8Array(16);
+      let copied = 0;
+      while (copied < sample.length) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = value.subarray(0, sample.length - copied);
+        sample.set(chunk, copied);
+        copied += chunk.length;
+      }
+      return imageHeader(sample.subarray(0, copied));
+    } finally { void reader?.cancel().catch(() => {}); }
   }
 
   async function resolveView(id, filename, origin, fetch) {
     if (!validId(id)) return null;
-    // Bitrix documents this browser route separately from the REST download URL.
-    const url = new URL(`/disk/showFile/${id}/`, origin);
-    url.searchParams.set('ncc', '1');
-    if (filename) url.searchParams.set('filename', filename);
-    const options = { credentials: 'same-origin', redirect: 'error', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(10000) };
-    try {
-      let response = await fetch(url.href, { ...options, method: 'HEAD' });
-      if (response.status === 405 || response.status === 501 ||
-        (response.ok && !response.headers.get('Content-Type'))) {
-        response = await fetch(url.href, { ...options, method: 'GET', headers: { Range: 'bytes=0-63' } });
-        await response.body?.cancel().catch(() => {});
-      }
-      return response.ok && /^image\/(?:png|jpe?g|gif|webp|avif|bmp|x-ms-bmp)(?:\s*;|$)/i.test(response.headers.get('Content-Type') ?? '') ?
-        url.href : null;
-    } catch { return null; }
+    // Both URLs are browser-session endpoints exposed by Disk, separate from tokenized REST downloads.
+    for (const action of ['showFile', 'downloadFile']) {
+      const url = new URL(`/disk/${action}/${id}/`, origin);
+      url.searchParams.set('ncc', '1');
+      if (filename) url.searchParams.set('filename', filename);
+      const options = { credentials: 'same-origin', redirect: 'error', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(7000) };
+      try {
+        const head = await fetch(url.href, { ...options, method: 'HEAD' });
+        if (head.ok && imageMime.test(head.headers.get('Content-Type') ?? '')) return url.href;
+      } catch { /* Some portal configurations disallow HEAD. */ }
+      try {
+        const response = await fetch(url.href, { ...options, method: 'GET', headers: { Range: 'bytes=0-63' } });
+        if (await checkRange(response)) return url.href;
+      } catch { /* A login redirect or unreadable response is not a usable inline URL. */ }
+    }
+    return null;
   }
 
   async function upload(file, folderId, { origin, call, fetch, beforePost }) {
@@ -105,12 +138,12 @@
     if (!response.ok || raw.error || !validId(id)) throw uncertain();
 
     // REST download links may carry credentials. Use only a server-returned portal view URL.
-    const url = [result.urlShow, result.URL_SHOW, result.urlPreview, result.URL_PREVIEW]
+    const url = [result.urlShow, result.URL_SHOW, result.urlPreview, result.URL_PREVIEW, result.urlDownload, result.DOWNLOAD_URL]
       .map(value => viewUrl(value, id, origin)).find(Boolean) ?? null;
     return { id, url };
   }
 
-  const api = { upload, resolveView, viewUrl, validId, sessionRest };
+  const api = { upload, resolveView, viewUrl, validId, sessionRest, linkRevision };
   if (typeof window === 'undefined') module.exports = api;
   else editorModules.disk = api;
 })();

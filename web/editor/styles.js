@@ -132,6 +132,7 @@
     .media-tools button { font-size: 12px; padding: 4px 7px; }
     .media-tools span { color: #495470; font-size: 12px; }
     .media-tools .media-layout { font-weight: 650; margin-right: 3px; }
+    .disk-attachment { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 4px; font-size: .9em; }
     .delivery { flex: none; border-top: 1px solid #dfe4f1; }
     .delivery a { color: #344cb2; }
     .handoff-notice {

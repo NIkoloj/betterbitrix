@@ -187,7 +187,7 @@
     check(read() === '>> Строка\nВне цитаты', 'second Enter leaves the quote', canvas.innerHTML);
     setSource('');
     choose('Пресет', 'callout:important');
-    check(read().includes('>>[color=#D49B32][b]ВАЖНО[/b][/color]\n>>Пояснение'), 'important callout is a native multiline quote with semantic color');
+    check(read().includes('>>[color=#D49B32][b]⚠ ВАЖНО[/b][/color]\n>>Пояснение'), 'important callout is a native multiline quote with its icon and color');
     select(textIn(canvas, 'Пояснение'), 0);
     choose('Пресет', 'callout:decision');
     check(read().includes('>>[color=#36A269][b]РЕШЕНИЕ[/b][/color]\n>>Пояснение'), 'callout type changes while its description stays');
@@ -356,13 +356,13 @@
     const oldImage = crypto.randomUUID();
     await readStoredDraft('72:chat509', {
       base: '', text: `Старый черновик\n[[local-image:${oldImage}]]`,
-      files: [[oldImage, { file: image, diskId: '140' }]]
+      files: [[oldImage, { file: image, diskId: '140', error: 'Старая ошибка адреса просмотра' }]]
     });
     document.querySelector('section').dataset.dialogId = 'chat509';
     native.value = '';
     await open();
-    await waitFor(() => canvas.querySelector('a[href*="/disk/showFile/140/"]'), 'recover old uploaded file');
-    check(requests.length === 2, 'an existing Disk ID resolves without a duplicate upload');
+    await waitFor(() => canvas.querySelector('a[href*="/disk/downloadFile/140/"]'), 'recover old uploaded file via download endpoint');
+    check(requests.length === 2, 'an existing Disk ID resolves via verified file content without a duplicate upload');
     select(canvas, canvas.childNodes.length);
     fileEvent('paste');
     await waitFor(() => canvas.querySelector('a[href*="/disk/showFile/103/"]'), 'upload a freshly pasted file with saved settings');
@@ -436,6 +436,21 @@
     window.receiveChatMessage(event);
     await waitFor(async () => !await readStoredDraft('72:chat507'), 'matching server event consumed');
     check(!await readStoredDraft('72:chat507'), 'confirmed native send clears the matching draft');
+    const blocked = crypto.randomUUID();
+    await readStoredDraft('72:chat510', {
+      base: '', text: `Текст со вложением\n[[local-image:${blocked}]]`,
+      files: [[blocked, { file: image, diskId: '141' }]]
+    });
+    document.querySelector('section').dataset.dialogId = 'chat510';
+    native.value = '';
+    await open();
+    await waitFor(() => canvas.querySelector('[data-action=disk-attachment]'), 'native attachment fallback if both URLs fail');
+    act('disk-attachment');
+    check(canvas.querySelector('[data-disk-attachment="141"]') && read().startsWith('[disk=141]\nТекст со вложением'),
+      'the existing Disk file becomes a native attachment without reupload');
+    act('apply');
+    check(!modal.open && native.value.startsWith('[disk=141]\nТекст со вложением') && requests.length === 3 && sends === 0,
+      'native attachment transfers to the composer when inline preview is unavailable');
 
     document.querySelector('#result').textContent = 'PASS\n' + pass.join('\n');
   } catch (error) {

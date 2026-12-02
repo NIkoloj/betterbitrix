@@ -83,9 +83,13 @@ async function main() {
     } else if (files.has(url.pathname)) {
       const [file, type] = files.get(url.pathname);
       response.writeHead(200, { 'Content-Type': type + '; charset=utf-8' }).end(await fs.readFile(path.join(__dirname, file)));
-    } else if (['/a.png', '/b.png', '/disk/showFile/101/', '/disk/showFile/102/', '/disk/showFile/103/', '/disk/showFile/140/'].includes(url.pathname) ||
+    } else if (['/a.png', '/b.png', '/disk/showFile/101/', '/disk/showFile/102/', '/disk/showFile/103/'].includes(url.pathname) ||
       url.pathname.startsWith('/example-image/')) {
       response.writeHead(200, { 'Content-Type': 'image/png' }).end(png);
+    } else if (url.pathname === '/disk/showFile/140/') {
+      response.writeHead(403, { 'Content-Type': 'text/html' }).end('<p>Нет доступного просмотрщика</p>');
+    } else if (url.pathname === '/disk/downloadFile/140/') {
+      response.writeHead(request.headers.range ? 206 : 200, { 'Content-Type': 'application/octet-stream' }).end(png);
     } else if (url.pathname === '/cover.png' || url.pathname === '/example-photo/1018/1200/400.jpg') {
       response.writeHead(200, { 'Content-Type': 'image/svg+xml' }).end('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300"><rect width="1200" height="300" fill="#4799dc"/></svg>');
     } else if (url.pathname.startsWith('/example-photo/')) {

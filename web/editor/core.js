@@ -12,10 +12,10 @@
   const messageLimit = 20000;
   const separator = '────────────────';
   const callouts = {
-    info: { title: 'Информация', color: '#4799DC' },
-    important: { title: 'Важно', color: '#D49B32' },
+    info: { title: 'Информация', color: '#4799DC', symbol: 'ⓘ' },
+    important: { title: 'Важно', color: '#D49B32', symbol: '⚠' },
     decision: { title: 'Решение', color: '#36A269' },
-    critical: { title: 'Критично', color: '#D95B5B' }
+    critical: { title: 'Критично', color: '#D95B5B', symbol: '✕' }
   };
   const palette = [...Object.values(callouts), { title: 'Контекст', color: '#9299A5' }];
   const templates = {
@@ -201,6 +201,12 @@
         return;
       }
       if (node.nodeType !== 1) return;
+      if (/^[1-9]\d{0,14}$/.test(node.dataset.diskAttachment ?? '')) {
+        if (blockEnd || current().length) next();
+        add(`[disk=${node.dataset.diskAttachment}]`, []);
+        blockEnd = true;
+        return;
+      }
       if (node.dataset.images) {
         if (blockEnd || current().length) next();
         const row = mediaLine(node.dataset.images, origin, new Set(node.dataset.images.split('\u2003')));
@@ -266,7 +272,8 @@
 
   function calloutSource(kind, body = 'Пояснение') {
     const item = callouts[kind];
-    return [`>>[color=${item.color}][b]${item.title.toUpperCase()}[/b][/color]`, ...body.split('\n').map(line => '>>' + line)].join('\n');
+    const title = [item.symbol, item.title.toUpperCase()].filter(Boolean).join(' ');
+    return [`>>[color=${item.color}][b]${title}[/b][/color]`, ...body.split('\n').map(line => '>>' + line)].join('\n');
   }
 
   function templateSource(kind) {

@@ -116,7 +116,9 @@ test('explicit text-only transfer retains resolved images and removes only pendi
 });
 
 test('semantic presets serialize to supported syntax and can return to plain text', () => {
-  assert.equal(core.calloutSource('important', 'Первая\nВторая'), '>>[color=#D49B32][b]ВАЖНО[/b][/color]\n>>Первая\n>>Вторая');
+  assert.equal(core.calloutSource('important', 'Первая\nВторая'), '>>[color=#D49B32][b]⚠ ВАЖНО[/b][/color]\n>>Первая\n>>Вторая');
+  assert.match(core.calloutSource('info'), /\[b\]ⓘ ИНФОРМАЦИЯ\[\/b\]/);
+  assert.match(core.calloutSource('critical'), /\[b\]✕ КРИТИЧНО\[\/b\]/);
   assert.match(core.templateSource('meeting'), /\[size=24\]\[b\]Итоги встречи\[\/b\]\[\/size\]/);
   assert.equal(core.plainLine('>> [size=24][b]Заголовок[/b][/size]', origin), 'Заголовок');
   assert.equal(core.numberedOrQuoted('  • Файл', 0, 0, 'todo'), '  □ Файл');
@@ -230,4 +232,22 @@ test('Disk image verification falls back to a bounded range request when HEAD is
   });
   assert.equal(resolved, origin + '/disk/showFile/52/?ncc=1&filename=photo.png');
   assert.equal(requests[1].headers.Range, 'bytes=0-63');
+});
+
+test('Disk download endpoint can supply an image even when showFile and MIME checks fail', async () => {
+  const png = new Uint8Array([0x89, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);
+  const attempts = [];
+  const resolved = await disk.resolveView('52', 'photo.png', origin, (url, options) => {
+    attempts.push([new URL(url).pathname, options.method]);
+    if (url.includes('/showFile/')) return new Response('Denied', { status: 403, headers: { 'Content-Type': 'text/html' } });
+    const body = options.method === 'GET' ? png : null;
+    return new Response(body, { status: body ? 206 : 200, headers: { 'Content-Type': 'application/octet-stream' } });
+  });
+  assert.equal(resolved, origin + '/disk/downloadFile/52/?ncc=1&filename=photo.png');
+  assert.deepEqual(attempts.map(([path, method]) => [path.split('/')[2], method]), [
+    ['showFile', 'HEAD'], ['showFile', 'GET'], ['downloadFile', 'HEAD'], ['downloadFile', 'GET']
+  ]);
+  assert.equal(await disk.resolveView('52', 'photo.png', origin, () => new Response('<html>login</html>', {
+    headers: { 'Content-Type': 'application/octet-stream' }
+  })), null);
 });
