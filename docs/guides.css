@@ -1,0 +1,79 @@
+:root {
+  color-scheme: light dark;
+  --background: #f3f6f9;
+  --surface: #fff;
+  --text: #263545;
+  --heading: #17212b;
+  --muted-surface: #eef4fa;
+  --border: #d3dee8;
+  --link: #095d9a;
+  font: 1rem/1.65 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #11171d;
+    --surface: #192229;
+    --text: #d1dce5;
+    --heading: #f4f8fc;
+    --muted-surface: #24323e;
+    --border: #384b5c;
+    --link: #91ceff;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: clamp(12px, 4vw, 40px);
+  color: var(--text);
+  background: var(--background);
+}
+
+.site-nav, main { width: min(100%, 54rem); margin-inline: auto; }
+
+.site-nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 24px;
+  margin-bottom: 16px;
+}
+
+.site-nav a:first-child { font-weight: 700; }
+
+main {
+  padding: clamp(16px, 5vw, 48px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+
+h1, h2, h3 { color: var(--heading); line-height: 1.2; }
+h1 { margin: 0 0 18px; font-size: clamp(1.7rem, 4vw, 2.5rem); }
+h2 { margin: 2rem 0 0.65rem; font-size: 1.45rem; }
+h3 { margin-top: 1.6rem; font-size: 1.15rem; }
+p { margin: 0.75em 0; }
+ul, ol { padding-inline-start: 1.35em; }
+main li + li { margin-top: 0.4em; }
+a { color: var(--link); text-underline-offset: 0.16em; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
+
+.contents {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--muted-surface);
+  font-size: 0.94rem;
+}
+
+.contents ul { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 0; margin: 0; list-style: none; }
+.contents li + li { margin: 0; }
+code { padding: 0.1em 0.28em; border-radius: 4px; background: var(--muted-surface); }
+pre { padding: 0.8em; overflow-x: auto; border-radius: 8px; background: var(--muted-surface); }
+pre code { padding: 0; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 0.55em 0.7em; text-align: left; vertical-align: top; border: 1px solid var(--border); }
+th { background: var(--muted-surface); }
