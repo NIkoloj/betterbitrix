@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterBitrix
 // @namespace    local.bitrix-eight-hours
-// @version      2.4.8
+// @version      2.4.9
 // @description  Рабочий таймер, созвоны и визуальный редактор сообщений Bitrix.
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @supportURL   https://github.com/NIkoloj/betterbitrix/issues
@@ -2102,8 +2102,33 @@
           margin: 0; padding: 10px 13px; border: 1px solid #bec8ea; border-radius: 9px;
           color: #232d51; background: #f0f3ff; box-shadow: 0 8px 22px #17204430; pointer-events: none;
         }
-        footer { border-top: 1px solid #e6e9f2; flex-wrap: wrap; }
+        footer { position: relative; border-top: 1px solid #e6e9f2; flex-wrap: wrap; }
         footer .group { margin-left: auto; }
+        .draft-picker summary {
+          display: flex; align-items: center; gap: 9px; list-style: none; cursor: pointer;
+          padding: 6px 10px; white-space: nowrap; border: 1px solid #dfe3ef; border-radius: 7px; background: #fff;
+        }
+        .draft-picker summary::-webkit-details-marker { display: none; }
+        .draft-picker summary::after {
+          content: ""; width: 7px; height: 7px; margin-block-end: 4px; transform: rotate(45deg);
+          border-block-end: 1px solid currentColor; border-inline-end: 1px solid currentColor;
+        }
+        .draft-picker[open] summary::after { transform: rotate(225deg); margin-block: 4px 0; }
+        .draft-list {
+          position: absolute; z-index: 4; inset: auto 20px calc(100% + 6px) auto;
+          width: min(340px, calc(100% - 40px)); max-height: min(260px, 42vh); padding: 5px;
+          margin: 0; list-style: none; overflow: auto; overscroll-behavior: contain;
+          border: 1px solid #dfe3ef; border-radius: 10px; background: #fff; box-shadow: 0 8px 26px #17204430;
+        }
+        .draft-row { display: grid; grid-template-columns: minmax(0, 1fr) 36px; align-items: center; gap: 4px; }
+        .draft-open { display: grid; gap: 2px; min-width: 0; text-align: left; }
+        .draft-open span { overflow: hidden; text-overflow: ellipsis; }
+        .draft-open small { font-size: 11px; color: #53617b; }
+        button.draft-open, button.draft-remove { border-color: transparent; background: transparent; }
+        button.draft-remove { padding: 0; min-height: 36px; font-size: 21px; line-height: 1; color: #a42443; }
+        @media (hover: hover) {
+          .draft-row:not(:hover):not(:focus-within) .draft-remove { opacity: 0; }
+        }
         .status { margin: 0; flex: 1 1 200px; color: #465474; font-size: 13px; overflow-wrap: anywhere; }
         .status[data-error] { color: #a42443; }
         .primary { color: #fff; background: #495acc; border-color: #495acc; font-weight: 650; }
@@ -2115,15 +2140,18 @@
           .toolbar .group + .group { padding-left: 5px; }
           .toolbar .secondary { display: none; }
           footer { gap: 5px; }
+          .draft-list { right: 10px; width: min(340px, calc(100% - 20px)); }
           .status { flex-basis: 100%; }
         }
         @media (prefers-color-scheme: dark) {
           :host { color-scheme: dark; color: #e6e9f4; }
           dialog, .inline-form { background: #242a3b; border-color: #3b445c; }
           header, footer, .toolbar, button, input, select { background: #1d2332; border-color: #404966; }
-          .style-menu summary, .style-options, .settings-panel { background: #1d2332; border-color: #404966; }
+          .style-menu summary, .style-options, .settings-panel, .draft-picker summary, .draft-list {
+            background: #1d2332; border-color: #404966;
+          }
           .manual-sizes { border-color: #404966; }
-          .style-option small, .size-option small, .settings-panel p { color: #bdc7dc; }
+          .style-option small, .size-option small, .settings-panel p, .draft-open small { color: #bdc7dc; }
           .bar { border-color: #404966; }
           .canvas, .source { color: #e6e9f4; background: #1c2231; border-color: #404966; }
           .preview { background: #222e42; }
@@ -2134,7 +2162,7 @@
           .canvas a, .delivery a { color: #b7c7ff; }
           .canvas code { background: #313a50; }
           .quote, .status, .disk-help, .preview-note, .media-tools span, .media-list figcaption { color: #bdc7dc; }
-          .status[data-error] { color: #ff9aaf; }
+          .status[data-error], button.draft-remove { color: #ff9aaf; }
           .primary { color: #fff; background: #495acc; }
         }
         @media (prefers-reduced-motion: reduce) { .preview { transition: none; } }
@@ -2151,6 +2179,7 @@
       const memory = new Map();
       const uploadJobs = new Map();
       const sendWatchers = new Map();
+      const deletingDrafts = new Set();
       let state;
       let scanFrame;
       let backupTimer;
@@ -2318,11 +2347,16 @@
       const status = element('p', { className: 'status' });
       status.setAttribute('role', 'status');
       const apply = button('В поле чата', 'apply', 'primary');
+      const copy = button('Копировать BBCode', 'copy');
       const recover = button('Восстановить черновик', 'recover');
       recover.hidden = true;
-      const draftPicker = select('Сохранённые черновики', []);
+      const draftPicker = element('details', { className: 'draft-picker' });
+      const draftSummary = element('summary', { textContent: 'Открыть черновик…' });
+      const draftList = element('ul', { className: 'draft-list' });
+      draftList.setAttribute('aria-label', 'Сохранённые черновики');
+      draftPicker.append(draftSummary, draftList);
       draftPicker.hidden = true;
-      footer.append(status, group(recover, draftPicker, button('Копировать BBCode', 'copy'), apply));
+      footer.append(status, group(recover, draftPicker, copy, apply));
       frame.append(header, center, delivery, footer);
       dialog.append(frame);
       shadow.append(dialog, handoffNotice);
@@ -2763,18 +2797,67 @@
       function refreshDraftPicker() {
         const entries = [...(state.unbound ?? [])].filter(([id]) => id !== state.storageKey)
           .sort(([, left], [, right]) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0));
-        draftPicker.replaceChildren(new Option('Открыть черновик…', ''));
+        draftList.replaceChildren();
         for (const [id, draft] of entries) {
-          const title = draft.text.split('\n').map(line => core.plainLine(line, origin).trim()).find(Boolean) || 'Изображения';
+          const known = new Set(draft.known);
+          let title = 'Изображения';
+          for (const line of draft.text.split('\n')) {
+            if (core.mediaLine(line, origin, known) || /^\[disk=\d+\]$/i.test(line.trim())) continue;
+            const text = core.plainLine(line, origin).trim();
+            if (!text) continue;
+            title = text.slice(0, 100);
+            break;
+          }
           const time = draft.updatedAt ? new Date(draft.updatedAt).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) : '';
-          draftPicker.add(new Option(`${title.slice(0, 48)}${time ? ' · ' + time : ''}`, id));
+          const row = element('li', { className: 'draft-row' });
+          row.dataset.id = id;
+          const open = button('', 'pick-draft', 'draft-open', time ? `${title} · ${time}` : title);
+          open.append(element('span', { textContent: title }));
+          if (time) open.append(element('small', { textContent: time }));
+          const remove = button('×', 'delete-draft', 'draft-remove', 'Удалить черновик');
+          remove.setAttribute('aria-label', `Удалить черновик «${title}»`);
+          row.append(open, remove);
+          draftList.append(row);
         }
-        draftPicker.hidden = !entries.length;
+        updateDraftPickerVisibility();
+      }
+
+      function updateDraftPickerVisibility() {
+        draftPicker.hidden = !draftList.childElementCount;
+        if (draftPicker.hidden) draftPicker.open = false;
+      }
+
+      async function deleteDraft(id) {
+        const current = state;
+        if (!current?.unbound?.has(id) || id === current.storageKey || deletingDrafts.has(id) || current.pickingDraft ||
+          current.transferring || composer.account(window) !== current.account ||
+          !id.startsWith(composer.unboundPrefix(current.account ?? 'session'))) return;
+        deletingDrafts.add(id);
+        try {
+          if (current.account) await composer.draftStorage(id, null);
+          memory.delete(id);
+          current.unbound.delete(id);
+          sendWatchers.get(id)?.();
+          sendWatchers.delete(id);
+          if (!state?.ready || state.account !== current.account) return;
+          state.unbound.delete(id);
+          const row = [...draftList.children].find(entry => entry.dataset.id === id);
+          const neighbor = row?.nextElementSibling ?? row?.previousElementSibling;
+          const focused = row?.contains(shadow.activeElement);
+          row?.remove();
+          updateDraftPickerVisibility();
+          if (focused) (neighbor?.firstElementChild ?? copy).focus();
+          say('Черновик удалён.');
+        } catch {
+          if (state === current) say('Не удалось удалить черновик. Повторите попытку.', true);
+        } finally { deletingDrafts.delete(id); }
       }
 
       async function pickDraft(id) {
         const current = state;
-        if (!id || !current?.unbound?.has(id) || current.transferring) return;
+        if (!id || !current?.unbound?.has(id) || id === current.storageKey || current.transferring ||
+          current.pickingDraft || deletingDrafts.has(id)) return;
+        current.pickingDraft = true;
         save();
         const previous = memory.get(current.storageKey);
         if (previous && current.storageKey.startsWith(composer.unboundPrefix(current.account ?? 'session'))) {
@@ -2784,6 +2867,7 @@
         if (current.account) {
           try { draft = await composer.draftStorage(id) ?? draft; } catch { /* Use the in-memory copy. */ }
         }
+        current.pickingDraft = false;
         if (state !== current || composer.account(window) !== current.account || composer.context(window, current.native) !== current.key) return;
         for (const local of current.files.values()) URL.revokeObjectURL(local.objectUrl);
         current.files.clear();
@@ -2795,6 +2879,7 @@
         current.hasDraft = true;
         current.recovery = draft;
         current.history = core.editHistory({ text: draft.text, cursor: null });
+        draftPicker.open = false;
         restoreDraft();
         refreshDraftPicker();
       }
@@ -2804,6 +2889,7 @@
         for (const local of state.files.values()) URL.revokeObjectURL(local.objectUrl);
         const focus = applied ? state.native : state.launch;
         state = null;
+        draftPicker.open = false;
         dialog.close();
         if (focus.isConnected) focus.focus();
       }
@@ -3352,6 +3438,7 @@
       const commands = new Set(styles.map(([, action]) => action));
       dialog.addEventListener('click', event => {
         if (!styleMenu.contains(event.target)) styleMenu.open = false;
+        if (!draftPicker.contains(event.target)) draftPicker.open = false;
         const control = event.target.closest('button[data-action]');
         if (!control || !state?.ready) return;
         const action = control.dataset.action;
@@ -3406,6 +3493,8 @@
           }
           case 'apply': void transfer(false); break;
           case 'copy': void transfer(true); break;
+          case 'pick-draft': void pickDraft(control.closest('.draft-row').dataset.id); break;
+          case 'delete-draft': void deleteDraft(control.closest('.draft-row').dataset.id); break;
           case 'confirm-text': void transfer(state.delivery === 'copy', true); break;
           case 'native-image': void transfer(false, true, true); break;
           case 'disk-options':
@@ -3471,7 +3560,10 @@
       }
       dialog.addEventListener('cancel', event => {
         event.preventDefault();
-        if (state.transferring) say('Дождитесь переноса текста.');
+        if (draftPicker.open) {
+          draftPicker.open = false;
+          draftSummary.focus();
+        } else if (state.transferring) say('Дождитесь переноса текста.');
         else close();
       });
       styleMenu.addEventListener('keydown', event => {
@@ -3527,7 +3619,6 @@
         document.execCommand(command);
       });
       source.addEventListener('input', record);
-      draftPicker.addEventListener('change', () => { void pickDraft(draftPicker.value); });
       source.addEventListener('paste', event => {
         const text = event.clipboardData?.getData('text/plain');
         if (!text) return;

@@ -7,6 +7,7 @@
   const memory = new Map();
   const uploadJobs = new Map();
   const sendWatchers = new Map();
+  const deletingDrafts = new Set();
   let state;
   let scanFrame;
   let backupTimer;
@@ -174,11 +175,16 @@
   const status = element('p', { className: 'status' });
   status.setAttribute('role', 'status');
   const apply = button('В поле чата', 'apply', 'primary');
+  const copy = button('Копировать BBCode', 'copy');
   const recover = button('Восстановить черновик', 'recover');
   recover.hidden = true;
-  const draftPicker = select('Сохранённые черновики', []);
+  const draftPicker = element('details', { className: 'draft-picker' });
+  const draftSummary = element('summary', { textContent: 'Открыть черновик…' });
+  const draftList = element('ul', { className: 'draft-list' });
+  draftList.setAttribute('aria-label', 'Сохранённые черновики');
+  draftPicker.append(draftSummary, draftList);
   draftPicker.hidden = true;
-  footer.append(status, group(recover, draftPicker, button('Копировать BBCode', 'copy'), apply));
+  footer.append(status, group(recover, draftPicker, copy, apply));
   frame.append(header, center, delivery, footer);
   dialog.append(frame);
   shadow.append(dialog, handoffNotice);
@@ -619,18 +625,67 @@
   function refreshDraftPicker() {
     const entries = [...(state.unbound ?? [])].filter(([id]) => id !== state.storageKey)
       .sort(([, left], [, right]) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0));
-    draftPicker.replaceChildren(new Option('Открыть черновик…', ''));
+    draftList.replaceChildren();
     for (const [id, draft] of entries) {
-      const title = draft.text.split('\n').map(line => core.plainLine(line, origin).trim()).find(Boolean) || 'Изображения';
+      const known = new Set(draft.known);
+      let title = 'Изображения';
+      for (const line of draft.text.split('\n')) {
+        if (core.mediaLine(line, origin, known) || /^\[disk=\d+\]$/i.test(line.trim())) continue;
+        const text = core.plainLine(line, origin).trim();
+        if (!text) continue;
+        title = text.slice(0, 100);
+        break;
+      }
       const time = draft.updatedAt ? new Date(draft.updatedAt).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) : '';
-      draftPicker.add(new Option(`${title.slice(0, 48)}${time ? ' · ' + time : ''}`, id));
+      const row = element('li', { className: 'draft-row' });
+      row.dataset.id = id;
+      const open = button('', 'pick-draft', 'draft-open', time ? `${title} · ${time}` : title);
+      open.append(element('span', { textContent: title }));
+      if (time) open.append(element('small', { textContent: time }));
+      const remove = button('×', 'delete-draft', 'draft-remove', 'Удалить черновик');
+      remove.setAttribute('aria-label', `Удалить черновик «${title}»`);
+      row.append(open, remove);
+      draftList.append(row);
     }
-    draftPicker.hidden = !entries.length;
+    updateDraftPickerVisibility();
+  }
+
+  function updateDraftPickerVisibility() {
+    draftPicker.hidden = !draftList.childElementCount;
+    if (draftPicker.hidden) draftPicker.open = false;
+  }
+
+  async function deleteDraft(id) {
+    const current = state;
+    if (!current?.unbound?.has(id) || id === current.storageKey || deletingDrafts.has(id) || current.pickingDraft ||
+      current.transferring || composer.account(window) !== current.account ||
+      !id.startsWith(composer.unboundPrefix(current.account ?? 'session'))) return;
+    deletingDrafts.add(id);
+    try {
+      if (current.account) await composer.draftStorage(id, null);
+      memory.delete(id);
+      current.unbound.delete(id);
+      sendWatchers.get(id)?.();
+      sendWatchers.delete(id);
+      if (!state?.ready || state.account !== current.account) return;
+      state.unbound.delete(id);
+      const row = [...draftList.children].find(entry => entry.dataset.id === id);
+      const neighbor = row?.nextElementSibling ?? row?.previousElementSibling;
+      const focused = row?.contains(shadow.activeElement);
+      row?.remove();
+      updateDraftPickerVisibility();
+      if (focused) (neighbor?.firstElementChild ?? copy).focus();
+      say('Черновик удалён.');
+    } catch {
+      if (state === current) say('Не удалось удалить черновик. Повторите попытку.', true);
+    } finally { deletingDrafts.delete(id); }
   }
 
   async function pickDraft(id) {
     const current = state;
-    if (!id || !current?.unbound?.has(id) || current.transferring) return;
+    if (!id || !current?.unbound?.has(id) || id === current.storageKey || current.transferring ||
+      current.pickingDraft || deletingDrafts.has(id)) return;
+    current.pickingDraft = true;
     save();
     const previous = memory.get(current.storageKey);
     if (previous && current.storageKey.startsWith(composer.unboundPrefix(current.account ?? 'session'))) {
@@ -640,6 +695,7 @@
     if (current.account) {
       try { draft = await composer.draftStorage(id) ?? draft; } catch { /* Use the in-memory copy. */ }
     }
+    current.pickingDraft = false;
     if (state !== current || composer.account(window) !== current.account || composer.context(window, current.native) !== current.key) return;
     for (const local of current.files.values()) URL.revokeObjectURL(local.objectUrl);
     current.files.clear();
@@ -651,6 +707,7 @@
     current.hasDraft = true;
     current.recovery = draft;
     current.history = core.editHistory({ text: draft.text, cursor: null });
+    draftPicker.open = false;
     restoreDraft();
     refreshDraftPicker();
   }
@@ -660,6 +717,7 @@
     for (const local of state.files.values()) URL.revokeObjectURL(local.objectUrl);
     const focus = applied ? state.native : state.launch;
     state = null;
+    draftPicker.open = false;
     dialog.close();
     if (focus.isConnected) focus.focus();
   }
@@ -1208,6 +1266,7 @@
   const commands = new Set(styles.map(([, action]) => action));
   dialog.addEventListener('click', event => {
     if (!styleMenu.contains(event.target)) styleMenu.open = false;
+    if (!draftPicker.contains(event.target)) draftPicker.open = false;
     const control = event.target.closest('button[data-action]');
     if (!control || !state?.ready) return;
     const action = control.dataset.action;
@@ -1262,6 +1321,8 @@
       }
       case 'apply': void transfer(false); break;
       case 'copy': void transfer(true); break;
+      case 'pick-draft': void pickDraft(control.closest('.draft-row').dataset.id); break;
+      case 'delete-draft': void deleteDraft(control.closest('.draft-row').dataset.id); break;
       case 'confirm-text': void transfer(state.delivery === 'copy', true); break;
       case 'native-image': void transfer(false, true, true); break;
       case 'disk-options':
@@ -1327,7 +1388,10 @@
   }
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
-    if (state.transferring) say('Дождитесь переноса текста.');
+    if (draftPicker.open) {
+      draftPicker.open = false;
+      draftSummary.focus();
+    } else if (state.transferring) say('Дождитесь переноса текста.');
     else close();
   });
   styleMenu.addEventListener('keydown', event => {
@@ -1383,7 +1447,6 @@
     document.execCommand(command);
   });
   source.addEventListener('input', record);
-  draftPicker.addEventListener('change', () => { void pickDraft(draftPicker.value); });
   source.addEventListener('paste', event => {
     const text = event.clipboardData?.getData('text/plain');
     if (!text) return;

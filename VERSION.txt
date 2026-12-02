@@ -1,8 +1,8 @@
 BetterBitrix userscript
-Version: 2.4.8
+Version: 2.4.9
 
 Included:
-- visual chat message editor with BBCode, preview, image rows and local drafts;
+- visual chat message editor with BBCode, preview, image rows and removable drafts in the saved-draft list;
 - native in-chat viewer for inline Disk images in the browser running BetterBitrix;
 - BetterBitrix name in Tampermonkey and the main panel header;
 - icon-only gear button opens and closes settings;

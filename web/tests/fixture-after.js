@@ -508,13 +508,46 @@
     await open();
     setSource('Отдельный черновик');
     act('close');
+    const trashImage = crypto.randomUUID();
+    const trashKey = `unbound:72:${crypto.randomUUID()}`;
+    const otherAccountKey = `unbound:73:${crypto.randomUUID()}`;
+    await readStoredDraft(trashKey, {
+      base: '', text: `[[local-image:${trashImage}]]`, updatedAt: Date.now(),
+      files: [[trashImage, { file: image }]]
+    });
+    await readStoredDraft(otherAccountKey, { base: '', text: 'Черновик другого аккаунта' });
     await open();
-    const savedPicker = root.querySelector('select[aria-label="Сохранённые черновики"]');
-    const selectedDraft = [...savedPicker.options].find(option => option.textContent.includes('Текст со скриншотом'));
-    check(!savedPicker.hidden && savedPicker.options.length === 3 && selectedDraft,
+    setSource('Текущий текст');
+    const savedPicker = root.querySelector('.draft-picker');
+    const summary = savedPicker.querySelector('summary');
+    const list = savedPicker.querySelector('ul');
+    const rowByText = text => [...list.children].find(row => row.firstElementChild.textContent.includes(text));
+    summary.click();
+    const trash = rowByText('Изображения');
+    check(savedPicker.open && list.childElementCount === 3 && rowByText('Текст со скриншотом') && trash,
       'multiple drafts with unknown dialogs remain available after closing');
-    savedPicker.value = selectedDraft.value;
-    savedPicker.dispatchEvent(new Event('change'));
+    check(!list.textContent.includes('local-image') && !rowByText('Черновик другого аккаунта'),
+      'image-only drafts have a readable label and other accounts are absent');
+    const removeTrash = trash.querySelector('[data-action="delete-draft"]');
+    if (matchMedia('(hover: hover)').matches && !trash.matches(':hover')) {
+      check(getComputedStyle(removeTrash).opacity === '0', 'delete stays hidden until the row is hovered or focused');
+    }
+    removeTrash.focus();
+    check(getComputedStyle(removeTrash).opacity === '1', 'keyboard focus reveals the delete button');
+    removeTrash.click();
+    await waitFor(async () => !rowByText('Изображения') && !await readStoredDraft(trashKey), 'remove the selected draft from IndexedDB');
+    check(savedPicker.open && list.childElementCount === 2 && list.contains(root.activeElement) &&
+      canvas.textContent === 'Текущий текст' && (await readStoredDraft(otherAccountKey))?.text === 'Черновик другого аккаунта',
+      'deleting one draft leaves the other account and the active draft intact and moves focus within the list');
+    modal.dispatchEvent(new Event('cancel', { cancelable: true }));
+    check(modal.open && !savedPicker.open && root.activeElement === summary, 'Escape closes the draft list and keeps the editor open');
+    act('close');
+    await open();
+    summary.click();
+    const selectedDraft = rowByText('Текст со скриншотом');
+    check(list.childElementCount === 3 && !rowByText('Изображения') && rowByText('Текущий текст') && selectedDraft,
+      'the deleted draft stays gone after reopening and the active draft was saved');
+    selectedDraft.querySelector('[data-action="pick-draft"]').click();
     await waitFor(() => canvas.textContent.includes('Текст со скриншотом') && canvas.querySelector('img'), 'restore unbound text and file');
     act('apply');
     check(modal.open && inputs === 1, 'unknown chat and local image require explicit handoff');
