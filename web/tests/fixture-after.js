@@ -16,7 +16,7 @@
   const canvas = root.querySelector('[contenteditable=true]');
   const source = root.querySelector('.source');
   const preview = root.querySelector('.preview');
-  const status = () => root.querySelector('[role=status]').textContent;
+  const status = () => root.querySelector('footer [role=status]').textContent;
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lE8AAAAASUVORK5CYII=';
   const image = new File([Uint8Array.from(atob(png), char => char.charCodeAt(0))], 'capture.png', { type: 'image/png' });
   const pictureA = location.origin + '/a.png';
@@ -97,6 +97,15 @@
     picker.value = option;
     picker.dispatchEvent(new Event('change'));
   }
+  function chooseStyle(style) {
+    root.querySelector('.style-menu summary').click();
+    root.querySelector(`.style-options [data-style="${style}"]`).click();
+  }
+  function setFolder(id) {
+    act('settings');
+    root.querySelector('.folder').value = id;
+    root.querySelector('.settings-form').requestSubmit();
+  }
   function enter() {
     const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
     canvas.dispatchEvent(event);
@@ -139,9 +148,12 @@
     check(read() === '[b]Важное[/b]', 'redo restores format', canvas.innerHTML);
 
     select(textIn(canvas.querySelector('b, strong, [style*="font-weight"]'), 'Важное'), 0, 'Важное'.length);
-    const sizes = root.querySelector('select[aria-label="Стиль абзаца и размер текста"]');
-    sizes.value = '30';
-    sizes.dispatchEvent(new Event('change'));
+    const styleMenu = root.querySelector('.style-menu');
+    styleMenu.querySelector('summary').click();
+    const fontSizes = [...styleMenu.querySelectorAll('.style-option span')].map(sample => getComputedStyle(sample).fontSize);
+    check(styleMenu.open && fontSizes.join() === '15px,24px,18px,12px', 'style menu renders a live sample for each paragraph style');
+    check(styleMenu.querySelectorAll('.size-option').length === 23, 'all manual font sizes have live samples');
+    styleMenu.querySelector('[data-style="30"]').click();
     check(read().includes('[size=30]'), 'exact visual font size serializes', canvas.innerHTML);
     const textNode = textIn(canvas.querySelector('[style*="30px"]'), 'Важное');
     select(textNode, 0, textNode.length);
@@ -161,7 +173,7 @@
     document.execCommand('insertText', false, 'Обычный абзац');
     check(read().endsWith('\nОбычный абзац'), 'Enter after formatted text starts a plain paragraph', canvas.innerHTML);
     select(textIn(canvas, 'Важное'), 0);
-    choose('Стиль абзаца и размер текста', 'normal');
+    chooseStyle('normal');
     check(read() === 'Важное\nОбычный абзац', 'ordinary paragraph style clears formatting from the existing line', canvas.innerHTML);
 
     setSource('>> Строка');
@@ -179,6 +191,20 @@
     setSource('');
     choose('Пресет', 'template:review');
     check(read().includes('[size=24][b]Ревью[/b][/size]') && read().includes('Критерии результата'), 'P0 message template is editable BBCode');
+    setSource('');
+    choose('Пресет', 'example:comparison');
+    await waitFor(() => canvas.querySelector('.is-cover'), 'comparison example cover');
+    check([...canvas.querySelectorAll('.media-list')].map(list => list.querySelectorAll('img').length).join() === '1,2,1' &&
+      canvas.querySelectorAll('.quote').length === 2, 'visual comparison is a one-click cover, gallery, single image and callout');
+    check(read().includes('[color=#D95B5B][b]BEFORE[/b][/color] / [color=#36A269][b]AFTER[/b][/color]'), 'comparison labels use semantic color without spacer padding');
+    setSource('');
+    choose('Пресет', 'example:product');
+    check(canvas.querySelectorAll('.media-list.thumbnails img').length === 3 && canvas.querySelectorAll('.quote').length === 8 &&
+      canvas.querySelectorAll('a[href^="https://www.figma.com"]').length === 1, 'product example renders thumbnails, callouts and links');
+    act('preview');
+    check(preview.querySelector('.media-list.thumbnails img').style.maxHeight === '100px', 'thumbnails remain small in preview');
+    act('visual');
+    check(read().includes('[size=28][b]А что, если Битрикс\nможет быть удобным?[/b][/size]'), 'the multiline title is preserved in outgoing source');
     setSource('Строка один\nСтрока два\n\nПосле цитаты');
     const firstLine = textIn(canvas, 'Строка один');
     const secondLine = textIn(canvas, 'Строка два');
@@ -254,6 +280,23 @@
     const htmlDrop = new DragEvent('drop', { dataTransfer: markup, bubbles: true, cancelable: true });
     canvas.dispatchEvent(htmlDrop);
     check(htmlDrop.defaultPrevented && !canvas.textContent.includes('Injected'), 'dropped HTML cannot enter visual field');
+    setSource('');
+    act('source');
+    const sourcePaste = new DataTransfer();
+    const escape = String.fromCharCode(92);
+    sourcePaste.setData('text/plain', ['[size=20][b]Из чата[/b][/size]', '', escape + '>>Цитата', '[URL=https' + escape + '://www' + escape + '.example.test]Ссылка[/URL]'].join(escape + '\n'));
+    source.dispatchEvent(new ClipboardEvent('paste', { clipboardData: sourcePaste, bubbles: true, cancelable: true }));
+    act('visual');
+    check(canvas.querySelector('.quote')?.textContent === 'Цитата' && canvas.querySelector('a').href === 'https://www.example.test/',
+      'BBCode paste handles chat escapes for URLs, newlines and quotes');
+    setSource('');
+    act('media');
+    const thumbnailOption = root.querySelector('input[aria-label="Миниатюры"]');
+    thumbnailOption.checked = true;
+    thumbnailOption.dispatchEvent(new Event('change'));
+    urlForm(pictureA + ' ' + pictureB);
+    check(canvas.querySelectorAll('.media-list.thumbnails img').length === 2 && read().includes(`[icon=${pictureA} size=100]`),
+      'thumbnail rows can be created through the visual image dialog');
 
     setSource('Вложения');
     select(textIn(canvas, 'Вложения'), 8);
@@ -264,17 +307,19 @@
     check(canvas.querySelectorAll('.media-list img').length === 2, 'drop inserts a second local file', canvas.innerHTML);
     act('copy');
     act('confirm-text');
-    await waitFor(() => clipboard.text?.includes('Вложения'), 'copy text while images are local');
+    await waitFor(() => clipboard.text?.includes('Вложения') && !root.querySelector('[data-action=apply]').disabled, 'copy text while images are local');
     check(!clipboard.text.includes('local-image') && canvas.querySelectorAll('img').length === 2, 'text-only copy preserves both local originals in the draft');
     act('apply');
-    check(modal.open && native.value === 'Штатный черновик' && status().includes('Загрузите'), 'unfinished files cannot enter composer');
+    check(modal.open && native.value === 'Штатный черновик' && status().includes('Загрузите'), 'unfinished files cannot enter composer', status());
     act('close');
     const persisted = await readStoredDraft('72:chat501');
     check(persisted.files.length === 2 && persisted.files.every(([, local]) => local.file instanceof File && local.file.name === 'capture.png'), 'IndexedDB stores the original files in the scoped draft');
     await open();
     check(canvas.querySelectorAll('img').length === 2, 'draft restores original files');
 
-    root.querySelector('.folder').value = '317';
+    setFolder('317');
+    check(root.querySelector('#editor-settings').hidden && !root.querySelector('[data-action=upload]').hidden &&
+      localStorage.getItem('betterbitrix-editor:settings:72')?.includes('317'), 'Disk folder is saved as an account setting');
     act('upload');
     await waitFor(() => canvas.querySelectorAll('button[data-action=resolve]').length === 1 && status().includes('вернул ID'), 'mock disk upload');
     check(requests.length === 2 && requests.every(request => request.method === 'disk.folder.uploadfile'), 'session adapter uses only disk upload');
@@ -299,6 +344,9 @@
     act('close');
     await open();
     check(canvas.textContent === 'Новая версия штатного поля', 'another chat never restores the earlier draft');
+    act('settings');
+    check(root.querySelector('.folder').value === '317', 'another chat on the same account uses the saved folder');
+    act('settings-close');
     act('close');
     document.querySelector('section').removeAttribute('data-dialog-id');
     native.__vueParentComponent = { props: { dialogId: 'chat503' } };
@@ -329,6 +377,18 @@
     check(!canvas.textContent && !root.querySelector('[data-action="recover"]').hidden, 'an earlier handoff does not prefill a new message');
     act('recover');
     check(canvas.textContent === 'Сохранённая копия', 'the earlier handoff can be recovered explicitly');
+    act('close');
+    for (const [chat, example, expected] of [
+      ['chat505', 'comparison', /Два варианта исполнения[\s\S]*BEFORE[\s\S]*КЛЮЧЕВАЯ МЫСЛЬ/],
+      ['chat506', 'product', /может быть удобным\?[\s\S]*\[icon=[^\]]+size=100[\s\S]*Изучить документацию/]
+    ]) {
+      document.querySelector('section').dataset.dialogId = chat;
+      native.value = '';
+      await open();
+      choose('Пресет', 'example:' + example);
+      act('apply');
+      check(!modal.open && expected.test(native.value) && sends === 0, 'worked example transfers to the native composer: ' + example);
+    }
 
     document.querySelector('#result').textContent = 'PASS\n' + pass.join('\n');
   } catch (error) {

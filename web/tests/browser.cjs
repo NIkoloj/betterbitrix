@@ -75,15 +75,21 @@ async function main() {
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(html);
     } else if (['/BetterBitrix.user.js', '/portable-runtime.js'].includes(url.pathname)) {
       const code = url.pathname === '/BetterBitrix.user.js' ? userscript : portable;
-      const local = code.replace("const ORIGIN = 'https://b24.entgld.com';", `const ORIGIN = '${origin}';`);
+      const local = code.replace("const ORIGIN = 'https://b24.entgld.com';", `const ORIGIN = '${origin}';`)
+        .replaceAll('https://picsum.photos/id/', origin + '/example-photo/')
+        .replaceAll('https://api.memegen.link/images/', origin + '/example-image/')
+        .replaceAll('https://i.imgflip.com/', origin + '/example-image/');
       response.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' }).end(local);
     } else if (files.has(url.pathname)) {
       const [file, type] = files.get(url.pathname);
       response.writeHead(200, { 'Content-Type': type + '; charset=utf-8' }).end(await fs.readFile(path.join(__dirname, file)));
-    } else if (['/a.png', '/b.png', '/disk/showFile/101/', '/disk/showFile/102/'].includes(url.pathname)) {
+    } else if (['/a.png', '/b.png', '/disk/showFile/101/', '/disk/showFile/102/'].includes(url.pathname) ||
+      url.pathname.startsWith('/example-image/')) {
       response.writeHead(200, { 'Content-Type': 'image/png' }).end(png);
-    } else if (url.pathname === '/cover.png') {
+    } else if (url.pathname === '/cover.png' || url.pathname === '/example-photo/1018/1200/400.jpg') {
       response.writeHead(200, { 'Content-Type': 'image/svg+xml' }).end('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300"><rect width="1200" height="300" fill="#4799dc"/></svg>');
+    } else if (url.pathname.startsWith('/example-photo/')) {
+      response.writeHead(200, { 'Content-Type': 'image/png' }).end(png);
     } else if (request.method === 'POST' && url.pathname === '/rest/upload.json' && url.searchParams.get('auth') === 'fixture') {
       let bytes = 0;
       for await (const chunk of request) bytes += chunk.length;

@@ -3,6 +3,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const core = require('../editor/core.js');
+const settings = require('../editor/settings.js');
+const examples = require('../editor/examples.js');
 const disk = require('../editor/disk.js');
 const origin = 'https://portal.example';
 const a = 'https://images.example/a.png';
@@ -10,6 +12,55 @@ const b = 'https://images.example/b.jpg';
 const local = '12345678-7805-4555-8666-123456789abc';
 const marker = `[[local-image:${local}]]`;
 const file = new File(['mock-image'], 'original.png', { type: 'image/png' });
+
+test('Disk settings migrate old drafts once, isolate accounts and preserve an explicit reset', () => {
+  const memory = new Map();
+  const storage = { getItem: key => memory.get(key), setItem: (key, value) => memory.set(key, value) };
+  assert.deepEqual(settings.load(storage, '72', '317'), { diskFolderId: '317' });
+  assert.deepEqual(settings.load(storage, '72', '812'), { diskFolderId: '317' });
+  assert.deepEqual(settings.load(storage, '73'), { diskFolderId: '' });
+  assert.throws(() => settings.write(storage, '72', { diskFolderId: 'foo' }), /положительным числом/);
+  assert.throws(() => settings.write(storage, null, { diskFolderId: '317' }), /активная сессия/);
+  settings.write(storage, '72', { diskFolderId: '' });
+  assert.deepEqual(settings.load(storage, '72', '317'), { diskFolderId: '' });
+});
+
+test('native thumbnails keep size and title while checking unsafe attributes and URLs', () => {
+  const text = `[icon=${a} size=100 title=Before] [icon=${b} width=70 height=50]`;
+  const row = core.mediaLine(text, origin);
+  assert.deepEqual(row, [{ url: a, icon: { size: '100', title: 'Before' } }, { url: b, icon: { width: '70', height: '50' } }]);
+  assert.equal(core.outgoing(text, new Map(), origin), text);
+  assert.throws(() => core.outgoing('[icon=javascript:alert(1)]', new Map(), origin), /миниатюры/);
+  assert.equal(core.mediaLine(`[icon=${a} width=101]`, origin), null);
+});
+
+test('BBCode import normalizes chat escapes, recognizes Disk image downloads and keeps code literal', () => {
+  const slash = String.fromCharCode(92);
+  const incoming = [
+    '[size=20][b]Заголовок[/b][/size]', '', slash + '>>Цитата', '[URL=https' + slash + '://www' + slash + '.example.test]Ссылка[/URL]',
+    '[size=15]\u2003\u2003[/size]https' + slash + '://portal.example/disk/downloadFile/91/?filename=attachment.png', '',
+    '[put=Действие]Поддержать идею[/put]', '[code]test' + slash, slash + '>>is literal[/code]'
+  ].join(slash + '\n');
+  const restored = core.importSource(incoming, origin);
+  assert.match(restored, /^\[size=20\].*\n\n>>Цитата\n\[URL=https:\/\/www\.example\.test\]/);
+  assert.match(restored, /^https:\/\/portal\.example\/disk\/downloadFile\/91\/\?filename=attachment\.png$/m);
+  assert.match(restored, /^Поддержать идею$/m);
+  assert.ok(restored.includes('[code]test' + slash.repeat(2) + '\n' + slash + '>>is literal[/code]'));
+  assert.deepEqual(core.mediaLine('/disk/downloadFile/91/?filename=attachment.png', origin), [{ url: origin + '/disk/downloadFile/91/?filename=attachment.png' }]);
+  assert.equal(core.mediaLine('/disk/downloadFile/91/?filename=document.pdf', origin), null);
+});
+
+test('both worked examples are valid BBCode with their distinct media rows', () => {
+  const comparison = core.inlineLines(examples.comparison.text, origin).filter(row => row.gallery);
+  assert.deepEqual(comparison.map(row => row.gallery.length), [1, 2, 1]);
+  const product = core.inlineLines(examples.product.text, origin);
+  assert.equal(product.filter(row => row.quote).length, 8);
+  assert.equal(product.find(row => row.gallery?.some(item => item.icon)).gallery.length, 3);
+  for (const example of Object.values(examples)) {
+    assert.doesNotMatch(example.text, /b24\.entgld\.com|\[(?:put|send)=/i);
+    assert.doesNotThrow(() => core.outgoing(example.text, new Map(), origin));
+  }
+});
 
 test('paired BBCode supports multiline emphasis, sizes, color, links and quotes', () => {
   const [first, second, third] = core.inlineLines('[b][size=30]Заголовок[/size]\n>> Строка[/b]\n[color=#A1B2C3][url=https://example.com/]Подробнее[/url][/color]', origin);

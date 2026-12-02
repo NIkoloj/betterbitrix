@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterBitrix
 // @namespace    local.bitrix-eight-hours
-// @version      2.4.1
+// @version      2.4.2
 // @description  Рабочий таймер, созвоны и визуальный редактор сообщений Bitrix.
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @supportURL   https://github.com/NIkoloj/betterbitrix/issues
@@ -1013,6 +1013,7 @@
       const fileLimits = { maxFileSize, maxDraftFilesSize };
       const imageTypes = /^image\/(?:png|jpeg|gif|webp|avif|bmp)$/i;
       const imagePath = /\.(?:png|jpe?g|gif|webp|avif|bmp)$/i;
+      const diskImagePath = /^\/disk\/(showFile|downloadFile)\/\d+\/?$/i;
       const imageToken = /^\[\[local-image:([a-f0-9-]{36})\]\]$/i;
       const credentials = /^(?:auth|authorization|sessid|csrf(?:[-_]?token)?|access[-_]?token|refresh[-_]?token|webhook|_esd)$/i;
       const messageLimit = 20000;
@@ -1035,7 +1036,7 @@
       function safeUrl(value, origin) {
         if (typeof value !== 'string' || /[\s\[\]<>"'\u0000-\u0020\u007f]/u.test(value)) return null;
         try {
-          const internal = value.startsWith('/disk/showFile/');
+          const internal = diskImagePath.test(value.split('?')[0]);
           if (!internal && !/^https?:\/\//i.test(value)) return null;
           const url = new URL(value, origin);
           if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null;
@@ -1045,23 +1046,64 @@
         } catch { return null; }
       }
 
+      function parseIcon(word, origin) {
+        const tag = /^\[icon=([^\s\]]+)([^\]]*)\]$/i.exec(word);
+        if (!tag) return null;
+        const url = safeUrl(tag[1], origin);
+        if (!url) return null;
+        const icon = {};
+        for (const raw of tag[2].trim().split(/\s+/u).filter(Boolean)) {
+          const attribute = /^(size|width|height|title)=([\p{L}\p{N}_.-]+)$/iu.exec(raw);
+          if (!attribute) return null;
+          const name = attribute[1].toLowerCase();
+          const value = attribute[2];
+          if (Object.hasOwn(icon, name) || (name === 'title' ? value.length > 100 : !/^(?:[1-9]\d?|100)$/.test(value))) return null;
+          icon[name] = value;
+        }
+        return { url, icon };
+      }
+
       function mediaLine(line, origin, known = new Set()) {
-        const words = line.trim().split(/[ \t\u00a0\u2003]+/u);
+        const words = line.trim().match(/\[icon=[^\]\r\n]+\]|\S+/giu);
+        if (!words) return null;
         const row = words.map(word => {
+          if (/^\[icon=/i.test(word)) return parseIcon(word, origin);
           const local = word.match(imageToken);
           if (local) return { id: local[1] };
           const url = safeUrl(word, origin);
           if (!url) return null;
           const parsed = new URL(url);
+          const diskPath = parsed.origin === origin && diskImagePath.exec(parsed.pathname);
           if (known.has(url) || imagePath.test(parsed.pathname) ||
-              (parsed.origin === origin && /^\/disk\/showFile\/\d+\/?$/i.test(parsed.pathname))) return { url };
+            (diskPath && (diskPath[1].toLowerCase() === 'showfile' || imagePath.test(parsed.searchParams.get('filename') ?? '')))) return { url };
           return null;
         });
         return row.every(Boolean) ? row : null;
       }
 
       function mediaSource(row, resolveLocal = id => `[[local-image:${id}]]`) {
-        return row.map(image => image.url ?? resolveLocal(image.id)).join('\u2003');
+        return row.map(image => {
+          if (!image.icon) return image.url ?? resolveLocal(image.id);
+          const options = Object.entries(image.icon).map(([key, value]) => ` ${key}=${value}`).join('');
+          return `[icon=${image.url}${options}]`;
+        }).join(row.every(image => image.icon) ? ' ' : '\u2003');
+      }
+
+      function importSource(value, origin) {
+        const text = value.replace(/\r\n?/g, '\n');
+        const chatLineBreaks = (text.match(/\\\n/g) ?? []).length > 2 &&
+          /(?:https?\\:\/\/|^\\>>|\[size=\d+\])/im.test(text);
+        return text.split(/(\[code\][\s\S]*?\[\/code\])/gi).map((part, index) => {
+          if (index % 2) return part;
+          const decoded = part.replace(/https?\\:\/\//gi, scheme => scheme.replace('\\', ''))
+            .replace(/https?:\/\/[^\s\[\]]+/gi, url => url.replace(/\\\./g, '.'))
+            .replace(/\[(put|send)=[^\]\r\n]*\]([\s\S]*?)\[\/\1\]/gi, '$2')
+            .replace(/^\\(?=>>)/gm, '');
+          return (chatLineBreaks ? decoded.replace(/(^|[^\\])\\(?=\n|$)/gm, '$1') : decoded).split('\n').map(line => {
+            const aligned = /^\[size=\d+\][ \t\u00a0\u2003]+\[\/size\]([\s\S]+)$/i.exec(line);
+            return aligned && mediaLine(aligned[1], origin) ? aligned[1].trimStart() : line;
+          }).join('\n');
+        }).join('');
       }
 
       // Recognize paired tokens first, so an unmatched or unknown tag remains literal.
@@ -1250,9 +1292,12 @@
       }
 
       function outgoing(source, uploaded, origin, known, omitLocal = false) {
-        const unsafeLinks = source.replace(/\[code\][\s\S]*?\[\/code\]/gi, '').matchAll(/\[url(?:=([^\]\r\n]+))?\]([\s\S]*?)\[\/url\]/gi);
-        for (const match of unsafeLinks) {
+        const outsideCode = source.replace(/\[code\][\s\S]*?\[\/code\]/gi, '');
+        for (const match of outsideCode.matchAll(/\[url(?:=([^\]\r\n]+))?\]([\s\S]*?)\[\/url\]/gi)) {
           if (!safeUrl(match[1] ?? match[2], origin)) throw Error('В сообщении есть небезопасная ссылка. Проверьте её адрес.');
+        }
+        for (const match of outsideCode.matchAll(/\[icon=[^\]\r\n]*\]/gi)) {
+          if (!parseIcon(match[0], origin)) throw Error('Проверьте ссылку и параметры миниатюры [icon].');
         }
         const text = serializeMedia(source, uploaded, origin, known, omitLocal);
         if (/\[\[local-image:/i.test(text)) throw Error('Загрузите изображения или удалите их перед переносом.');
@@ -1288,7 +1333,7 @@
       }
 
       const core = { safeUrl, mediaLine, mediaSource, inlineLines, visualSource, collectImages, numberedOrQuoted,
-        outgoing, serializeMedia, plainLine, calloutSource, templateSource, callouts, palette, templates, editHistory, fileLimits, separator };
+        outgoing, serializeMedia, importSource, plainLine, calloutSource, templateSource, callouts, palette, templates, editHistory, fileLimits, separator };
       if (typeof window === 'undefined') module.exports = core;
       else editorModules.core = core;
     })();
@@ -1513,6 +1558,171 @@
     (() => {
       'use strict';
 
+      const prefix = 'betterbitrix-editor:settings:';
+      const validFolder = value => /^[1-9]\d{0,14}$/.test(String(value ?? ''));
+      const key = account => prefix + account;
+
+      function read(storage, account) {
+        if (!account) return null;
+        const raw = storage.getItem(key(account));
+        if (!raw) return null;
+        try {
+          const saved = JSON.parse(raw);
+          if (saved?.version !== 1) return null;
+          return { diskFolderId: validFolder(saved.diskFolderId) ? String(saved.diskFolderId) : '' };
+        } catch { return null; }
+      }
+
+      function write(storage, account, settings) {
+        if (!account) throw Error('Для сохранения настроек нужна активная сессия Битрикс24.');
+        const { diskFolderId } = settings;
+        if (diskFolderId !== '' && !validFolder(diskFolderId)) throw Error('ID папки должен быть положительным числом.');
+        storage.setItem(key(account), JSON.stringify({ version: 1, diskFolderId }));
+        return { diskFolderId };
+      }
+
+      function load(storage, account, legacyFolder) {
+        const saved = read(storage, account);
+        if (saved || !account || !validFolder(legacyFolder)) return saved ?? { diskFolderId: '' };
+        return write(storage, account, { diskFolderId: String(legacyFolder) });
+      }
+
+      const api = { key, read, write, load, validFolder };
+      if (typeof window === 'undefined') module.exports = api;
+      else editorModules.settings = api;
+    })();
+
+    (() => {
+      'use strict';
+
+      const examples = {
+        comparison: {
+          title: 'Сравнение визуальных направлений',
+          text: [
+            '[size=10][color=#9299A5]BETTERBITRIX / VISUAL COMPARISON[/color][/size]',
+            '[size=24][b]Сравнение визуальных направлений[/b][/size]',
+            '',
+            'https://picsum.photos/id/1018/1200/400.jpg',
+            '',
+            '[size=18][b]Два варианта исполнения[/b][/size]',
+            '',
+            'https://picsum.photos/id/1015/600/400.jpg\u2003https://picsum.photos/id/1016/600/400.jpg',
+            '[size=12][color=#D95B5B][b]BEFORE[/b][/color] / [color=#36A269][b]AFTER[/b][/color][/size]',
+            '',
+            '[size=14][color=#9299A5]────────────────────────[/color][/size]',
+            '',
+            '[size=18][b]Основное направление[/b][/size]',
+            '',
+            'https://picsum.photos/id/1018/600/400.jpg',
+            '',
+            '>>[color=#4799DC][b]КЛЮЧЕВАЯ МЫСЛЬ[/b][/color]',
+            '>>Изображения должны дополнять информацию, а не отвлекать от неё.'
+          ].join('\n')
+        },
+        product: {
+          title: 'Анонс BetterBitrix Editor',
+          text: [
+            '[size=11][color=#4799DC][b]BETTERBITRIX LABS / PRODUCT ANNOUNCEMENT[/b][/color][/size]',
+            '',
+            '[size=28][b]А что, если Битрикс',
+            'может быть удобным?[/b][/size]',
+            '',
+            '[size=12][color=#9299A5][i]Однажды мы решили задать себе этот опасный вопрос.[/i][/color][/size]',
+            '',
+            'Мечтали ли вы когда-нибудь о Битриксе 2.0, в котором можно оформить сообщение, вставить картинку между абзацами и расставить акценты?',
+            '',
+            'https://api.memegen.link/images/fine/Когда_отправил_важное_сообщение/И_его_никто_не_прочитал.png',
+            '',
+            '[size=11][color=#9299A5][i]Типичная рабочая коммуникация.[/i][/color][/size]',
+            '',
+            'Но зачем ждать официального обновления, если можно сделать своё?',
+            '',
+            '[size=30][color=#4799DC][b]BetterBitrix Editor[/b][/color][/size]',
+            '[size=13]Визуальный редактор сообщений нового поколения.[/size]',
+            '[size=11][color=#9299A5]Звучит дорого. Планируется бесплатно.[/color][/size]',
+            '',
+            'https://picsum.photos/id/1018/1200/400.jpg',
+            '',
+            '[color=#9299A5]────────────────────────[/color]',
+            '',
+            '[size=20][b]Что появится?[/b][/size]',
+            '',
+            '[b]01. Нормальное форматирование текста[/b]',
+            '',
+            '[b]Жирный[/b], [i]курсив[/i], [u]подчёркивание[/u], [s]переделать всё с нуля[/s], [color=#4799DC]цветовые акценты[/color] и заголовки разных размеров.',
+            '',
+            '[b]02. Изображения там, где они нужны[/b]',
+            '',
+            '[icon=https://i.imgflip.com/1bij.jpg size=100 title=One_Does_Not_Simply] [icon=https://i.imgflip.com/26am.jpg size=100 title=Grumpy_Cat] [icon=https://i.imgflip.com/1g8my4.jpg size=100 title=Roll_Safe]',
+            '',
+            '[size=11][color=#9299A5][i]В том числе для критически важных рабочих референсов.[/i][/color][/size]',
+            '',
+            '[b]03. Понятная структура[/b]',
+            '',
+            '• Маркированные списки.',
+            '• Нумерованные инструкции.',
+            '• Заголовки и смысловые блоки.',
+            '• Чек-листы перед сдачей задачи.',
+            '',
+            '[b]04. Информационные блоки[/b]',
+            '',
+            '>>[color=#4799DC][b]ⓘ ИНФОРМАЦИЯ[/b][/color]',
+            '>>Здесь можно разместить полезное пояснение.',
+            '',
+            '>>[color=#D49B32][b]⚠ ВАЖНО[/b][/color]',
+            '>>А здесь — информацию, которую хотелось бы, чтобы действительно прочитали.',
+            '',
+            '>>[color=#D95B5B][b]✕ КРИТИЧНО[/b][/color]',
+            '>>А здесь — информацию для тех, кто пропустил предыдущий блок.',
+            '',
+            '[b]05. Красивые гиперссылки[/b]',
+            '',
+            '[url=https://www.google.com]Открыть поисковик →[/url]',
+            '[url=https://www.figma.com]Перейти к дизайну →[/url]',
+            '[url=https://apidocs.bitrix24.ru]Изучить документацию →[/url]',
+            '',
+            '[b]06. Быстрые шаблоны на каждый день[/b]',
+            '',
+            '[color=#36A269]✓[/color] Итоги встречи',
+            '[color=#36A269]✓[/color] Важное объявление',
+            '[color=#36A269]✓[/color] Инструкция для коллег',
+            '',
+            '[color=#9299A5]────────────────────────[/color]',
+            '',
+            '[size=20][b]Как это будет работать?[/b][/size]',
+            '',
+            '[size=18][color=#4799DC][b]01[/b][/color][/size]  Пишете обычное сообщение.',
+            '[size=18][color=#4799DC][b]02[/b][/color][/size]  Оформляете его в визуальном редакторе.',
+            '[size=18][color=#4799DC][b]03[/b][/color][/size]  Отправляете в чат от своего лица.',
+            '',
+            'https://api.memegen.link/images/rollsafe/Не_нужно_учить_BBCode/Если_редактор_делает_это_за_тебя.png',
+            '',
+            '>>[size=17][b]Просто пишите.',
+            '>>Остальное сделает редактор.[/b][/size]',
+            '',
+            '[size=26][b]Ну что, делаем?[/b][/size]',
+            '',
+            'Если идея нравится, поставьте реакцию на сообщение.',
+            '',
+            '👍 Поддержать идею',
+            '💡 Предложить функцию',
+            '🧪 Стать тестировщиком',
+            '',
+            '[color=#9299A5]━━━━━━━━━━━━━━━━━━━━━━━━[/color]',
+            '',
+            '[size=12][color=#4799DC][b]BETTERBITRIX LABS[/b][/color][/size]',
+            '[size=10][color=#9299A5]Делаем будущее, не дожидаясь официальных обновлений.[/color][/size]'
+          ].join('\n')
+        }
+      };
+
+      if (typeof window === 'undefined') module.exports = examples;
+      else editorModules.examples = examples;
+    })();
+
+    (() => {
+      'use strict';
+
       const sheet = new CSSStyleSheet();
       sheet.replaceSync(`
         :host { color-scheme: light; color: #242a3b; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
@@ -1558,6 +1768,28 @@
         .toolbar { justify-content: flex-start; background: #fff; }
         .toolbar .group + .group { border-left: 1px solid #e6e9f2; padding-left: 8px; }
         .toolbar .icon { min-width: 33px; padding: 5px 7px; }
+        .style-menu { position: relative; }
+        .style-menu summary {
+          padding: 5px 9px; border: 1px solid #dfe3ef; border-radius: 7px; background: #fff; cursor: pointer;
+        }
+        .style-menu[open] summary { border-color: #b7c1f1; }
+        .style-options {
+          position: absolute; z-index: 3; inset: calc(100% + 4px) auto auto 0;
+          width: min(258px, calc(100vw - 54px)); max-height: min(410px, 53vh);
+          padding: 6px; border: 1px solid #dfe3ef; border-radius: 10px; background: #fff;
+          overflow: auto; box-shadow: 0 8px 26px #17204430;
+        }
+        .style-option, .size-option { border-color: transparent; padding: 3px 6px; }
+        .style-option {
+          display: flex; width: 100%; align-items: baseline; justify-content: space-between;
+          gap: 5px; text-align: left;
+        }
+        .style-option small, .size-option small { color: #53617b; font-size: 11px; }
+        .manual-sizes {
+          display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px;
+          margin-top: 5px; padding-top: 5px; border-top: 1px solid #dfe3ef;
+        }
+        .size-option { display: grid; justify-items: center; align-content: end; line-height: 1.15; }
         .bold { font-weight: 800; } .italic { font-style: italic; }
         .underline { text-decoration: underline; } .strikeThrough { text-decoration: line-through; }
         input, select {
@@ -1578,6 +1810,12 @@
         }
         .disk-help { flex-basis: 100%; color: #4b536b; margin: 0; }
         .folder { width: 115px; }
+        .thumbnail-option { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+        .thumbnail-option input { margin: 0; min-height: auto; }
+        .settings-panel { padding: 12px 20px; background: #fff; border-bottom: 1px solid #e6e9f2; }
+        .settings-panel h3 { margin: 0 0 8px; font-size: 16px; }
+        .settings-panel p { margin: 6px 0 0; max-width: 65ch; color: #4b536b; }
+        .settings-panel .status:empty { display: none; }
         .workspace { padding: clamp(10px, 2.6vw, 24px); min-width: 0; }
         .canvas, .source {
           width: 100%; min-height: clamp(205px, 34vh, 395px); padding: clamp(13px, 2.5vw, 23px);
@@ -1632,6 +1870,7 @@
         @media (max-width: 600px) {
           dialog { width: calc(100vw - 12px); }
           header, footer, .bar, .inline-form { padding-inline: 10px; }
+          .settings-panel { padding-inline: 10px; }
           .toolbar .group + .group { padding-left: 5px; }
           .toolbar .secondary { display: none; }
           footer { gap: 5px; }
@@ -1641,6 +1880,9 @@
           :host { color-scheme: dark; color: #e6e9f4; }
           dialog, .inline-form { background: #242a3b; border-color: #3b445c; }
           header, footer, .toolbar, button, input, select { background: #1d2332; border-color: #404966; }
+          .style-menu summary, .style-options, .settings-panel { background: #1d2332; border-color: #404966; }
+          .manual-sizes { border-color: #404966; }
+          .style-option small, .size-option small, .settings-panel p { color: #bdc7dc; }
           .bar { border-color: #404966; }
           .canvas, .source { color: #e6e9f4; background: #1c2231; border-color: #404966; }
           .preview { background: #222e42; }
@@ -1662,7 +1904,7 @@
     (() => {
       'use strict';
 
-      const { core, disk, composer, sheet } = editorModules;
+      const { core, disk, composer, settings, examples, sheet } = editorModules;
       const origin = location.origin;
       const mounts = new Map();
       const memory = new Map();
@@ -1706,7 +1948,10 @@
       dialog.setAttribute('aria-labelledby', 'editor-title');
       const frame = element('div', { className: 'frame' });
       const header = element('header');
-      header.append(element('h2', { id: 'editor-title', textContent: 'Редактор сообщения' }), button('×', 'close', 'close', 'Закрыть'));
+      const settingsToggle = button('Настройки', 'settings');
+      settingsToggle.setAttribute('aria-controls', 'editor-settings');
+      header.append(element('h2', { id: 'editor-title', textContent: 'Редактор сообщения' }),
+        group(settingsToggle, button('×', 'close', 'close', 'Закрыть')));
 
       const center = element('div', { className: 'center' });
       const nav = element('nav', { className: 'bar' });
@@ -1717,12 +1962,37 @@
       const toolbar = element('div', { className: 'bar toolbar' });
       toolbar.setAttribute('aria-label', 'Форматирование');
       const styles = [['B', 'bold', 'Жирный'], ['I', 'italic', 'Курсив'], ['U', 'underline', 'Подчёркнутый'], ['S', 'strikeThrough', 'Зачёркнутый']];
-      const sizes = select('Стиль абзаца и размер текста', [['', 'Стиль'], ['normal', 'Обычный текст'], ['heading', 'Заголовок'],
-        ['section', 'Раздел'], ['caption', 'Подпись'], ...Array.from({ length: 23 }, (_, i) => [i + 8, `${i + 8} px`])]);
+      const styleMenu = element('details', { className: 'style-menu' });
+      const styleSummary = element('summary', { textContent: 'Стиль' });
+      styleSummary.setAttribute('aria-label', 'Стиль абзаца и размер текста');
+      const styleOptions = element('div', { className: 'style-options' });
+      for (const [value, label, size, bold] of [
+        ['normal', 'Обычный текст', 15], ['heading', 'Заголовок', 24, true], ['section', 'Раздел', 18, true], ['caption', 'Подпись', 12]
+      ]) {
+        const option = button('', 'style', 'style-option', label);
+        option.dataset.style = value;
+        const sample = element('span', { textContent: label });
+        sample.style.fontSize = size + 'px';
+        if (bold) sample.style.fontWeight = '700';
+        option.append(sample, element('small', { textContent: value === 'normal' ? 'По умолчанию' : size + ' px' }));
+        styleOptions.append(option);
+      }
+      const manualSizes = element('div', { className: 'manual-sizes' });
+      for (let size = 8; size <= 30; size++) {
+        const option = button('', 'style', 'size-option', size + ' px');
+        option.dataset.style = size;
+        const sample = element('span', { textContent: 'Аа' });
+        sample.style.fontSize = size + 'px';
+        option.append(sample, element('small', { textContent: String(size) }));
+        manualSizes.append(option);
+      }
+      styleOptions.append(manualSizes);
+      styleMenu.append(styleSummary, styleOptions);
       const hex = field('input', 'Цвет HEX', { className: 'hex', placeholder: '#RRGGBB', maxLength: 7, spellcheck: false });
       const picker = field('input', 'Выбрать цвет на палитре', { type: 'color', value: '#4799dc' });
       const accent = select('Пресет', [['', 'Пресеты']]);
-      for (const [prefix, label, entries] of [['callout', 'Информационные блоки', core.callouts], ['template', 'Шаблоны сообщений', core.templates]]) {
+      for (const [prefix, label, entries] of [['callout', 'Информационные блоки', core.callouts], ['template', 'Шаблоны сообщений', core.templates],
+        ['example', 'Примеры сообщений', examples]]) {
         const options = element('optgroup', { label });
         for (const [key, { title }] of Object.entries(entries)) options.append(new Option(title, `${prefix}:${key}`));
         accent.append(options);
@@ -1734,7 +2004,7 @@
       secondary.classList.add('secondary');
       toolbar.append(
         group(button('↶', 'undo', 'icon', 'Отменить'), button('↷', 'redo', 'icon', 'Повторить')),
-        group(sizes, ...styles.map(([label, action, title]) => button(label, action, `icon ${action}`, title)), colorToggle),
+        group(styleMenu, ...styles.map(([label, action, title]) => button(label, action, `icon ${action}`, title)), colorToggle),
         secondary,
         group(button('Изображения', 'media'), accent, extras)
       );
@@ -1752,15 +2022,32 @@
       const urlLabel = field('input', 'Текст ссылки', { type: 'text', placeholder: 'Текст ссылки' });
       const files = field('input', 'Выбрать файлы', { type: 'file', multiple: true, accept: 'image/png,image/jpeg,image/gif,image/webp,image/avif,image/bmp', hidden: true });
       const chooseFiles = button('Выбрать файлы', 'files');
+      const thumbnails = field('input', 'Миниатюры', { type: 'checkbox' });
+      const thumbnailsLabel = element('label', { className: 'thumbnail-option' });
+      thumbnailsLabel.append(thumbnails, 'Миниатюры');
       const urlOk = button('Вставить', 'url-ok');
       urlOk.type = 'submit';
       const mediaHelp = element('span', { className: 'disk-help', textContent: 'Одна картинка — отдельная строка. Несколько адресов или файлов за раз — галерея.' });
-      urlBar.append(urlField, urlLabel, urlOk, chooseFiles, button('Отмена', 'url-cancel'), files, mediaHelp);
+      urlBar.append(urlField, urlLabel, urlOk, chooseFiles, thumbnailsLabel, button('Отмена', 'url-cancel'), files, mediaHelp);
 
       const diskBar = element('div', { className: 'inline-form', hidden: true });
-      const folder = field('input', 'ID папки Диска', { className: 'folder', inputMode: 'numeric', placeholder: 'ID папки', maxLength: 15 });
+      const diskFolder = element('span', { className: 'disk-help' });
+      const diskSettings = button('Указать папку', 'settings');
       const upload = button('Загрузить на Диск', 'upload');
-      diskBar.append(folder, upload, element('p', { className: 'disk-help', textContent: 'Для показа внутри текста загрузите оригиналы в папку Диска с доступом для получателей.' }));
+      diskBar.append(upload, diskSettings, diskFolder);
+      const settingsPanel = element('section', { id: 'editor-settings', className: 'settings-panel', hidden: true });
+      settingsPanel.setAttribute('aria-labelledby', 'disk-settings-title');
+      const settingsForm = element('form', { className: 'settings-form' });
+      const folder = field('input', 'ID папки Диска', { id: 'editor-disk-folder', className: 'folder', inputMode: 'numeric', placeholder: 'ID папки', maxLength: 15 });
+      const folderHelp = element('p', { id: 'editor-disk-help', textContent: 'Укажите папку с доступом для получателей. Настройка общая для всех чатов этого аккаунта на портале. Пустое поле сбрасывает выбор.' });
+      folder.setAttribute('aria-describedby', folderHelp.id);
+      const saveSetting = button('Сохранить', 'settings-save', 'primary');
+      saveSetting.type = 'submit';
+      const settingsMessage = element('p', { className: 'status' });
+      settingsMessage.setAttribute('role', 'status');
+      settingsForm.append(group(element('label', { htmlFor: folder.id, textContent: 'ID папки Диска' }), folder, saveSetting, button('Отмена', 'settings-close')),
+        folderHelp, settingsMessage);
+      settingsPanel.append(element('h3', { id: 'disk-settings-title', textContent: 'Диск Битрикс24' }), settingsForm);
       const delivery = element('div', { className: 'inline-form delivery', hidden: true });
       const deliveryNote = element('p', { className: 'disk-help' });
       const confirmDelivery = button('Перенести текст', 'confirm-text');
@@ -1781,7 +2068,7 @@
       const preview = element('div', { className: 'canvas preview' });
       previewArea.append(preview, element('p', { className: 'preview-note', textContent: 'Приблизительный вид. Размер превью и перенос изображений зависят от клиента Битрикс24.' }));
       workspace.append(canvas, source, previewArea, manualCopy);
-      center.append(nav, toolbar, paletteBar, urlBar, diskBar, workspace);
+      center.append(nav, toolbar, paletteBar, urlBar, diskBar, settingsPanel, workspace);
 
       const footer = element('footer');
       const status = element('p', { className: 'status' });
@@ -1804,19 +2091,26 @@
         const wrapper = element('div', { className: 'media-row' });
         wrapper.dataset.images = core.mediaSource(row);
         wrapper.contentEditable = 'false';
-        const list = element('div', { className: `media-list ${row.length === 1 ? 'single' : 'gallery'}` });
+        const allIcons = row.every(image => image.icon);
+        const list = element('div', { className: `media-list ${allIcons ? 'thumbnails' : row.length === 1 ? 'single' : 'gallery'}` });
         const controls = element('div', { className: 'media-tools' });
-        const layout = element('span', { className: 'media-layout', textContent: row.length === 1 ? 'Одиночное изображение' : `Галерея · ${row.length}` });
+        const layout = element('span', { className: 'media-layout', textContent: allIcons ? `Миниатюры · ${row.length}` :
+          row.length === 1 ? 'Одиночное изображение' : `Галерея · ${row.length}` });
         for (const [index, image] of row.entries()) {
           const local = state.files.get(image.id);
           const displayUrl = image.url ?? local?.view;
           const objectUrl = local?.objectUrl;
           const href = displayUrl ?? objectUrl;
-          const label = local?.file.name ?? 'Изображение';
+          const label = local?.file.name ?? image.icon?.title?.replaceAll('_', ' ') ?? 'Изображение';
           const figure = element('figure');
           figure.dataset.position = index;
           if (href) {
             const pic = element('img', { alt: label, draggable: false, referrerPolicy: 'no-referrer', src: editable ? objectUrl ?? href : href });
+            if (image.icon) {
+              pic.style.maxWidth = `min(100%, ${image.icon.width ?? image.icon.size ?? 100}px)`;
+              pic.style.maxHeight = `${image.icon.height ?? image.icon.size ?? 100}px`;
+              if (image.icon.title) pic.title = label;
+            }
             const link = element('a', { href, target: '_blank', rel: 'noopener noreferrer', title: 'Открыть изображение' });
             if (editable) {
               figure.append(pic);
@@ -1994,7 +2288,7 @@
         const current = state;
         const text = value();
         const localIds = usedFiles(text);
-        const savedState = JSON.stringify([text, folder.value, current.handoff, localIds.map(id => {
+        const savedState = JSON.stringify([text, current.handoff, localIds.map(id => {
           const { view, diskId } = current.files.get(id);
           return [id, view, diskId];
         })]);
@@ -2002,7 +2296,7 @@
         current.savedState = savedState;
         if (text === current.base && !current.hasDraft && !current.handoff) return;
         const draft = text === current.base && !current.handoff ? null : {
-          text, base: current.base, handoff: current.handoff, known: [...current.known], folder: folder.value,
+          text, base: current.base, handoff: current.handoff, known: [...current.known],
           files: localIds.map(id => {
             const { file, view, diskId } = current.files.get(id);
             return [id, { file, view, diskId }];
@@ -2025,6 +2319,13 @@
         backupTimer = setTimeout(save, 250);
         const pending = usedFiles(value()).some(id => !state.files.get(id).view && !state.files.get(id).diskId);
         diskBar.hidden = !pending || (state.mode === 'preview' && !state.diskOptions);
+        const configured = state.settings.diskFolderId;
+        upload.hidden = !configured;
+        diskSettings.textContent = configured ? 'Изменить папку' : 'Указать папку';
+        diskSettings.setAttribute('aria-label', diskSettings.textContent);
+        diskFolder.textContent = configured ?
+          `Папка №${configured}. Загрузка нужна для показа изображений в тексте.` :
+          'Выберите папку Диска один раз, чтобы загружать изображения для показа в тексте.';
         upload.disabled = Boolean(state.uploading);
         apply.disabled = Boolean(state.uploading || state.transferring);
       }
@@ -2051,6 +2352,9 @@
         paletteBar.hidden = true;
         colorToggle.setAttribute('aria-expanded', 'false');
         delivery.hidden = true;
+        settingsPanel.hidden = true;
+        settingsToggle.setAttribute('aria-expanded', 'false');
+        styleMenu.open = false;
         widths.hidden = name !== 'preview';
         for (const tab of tabs.children) tab.setAttribute('aria-pressed', String(tab.dataset.action === name));
         closeUrl();
@@ -2099,6 +2403,8 @@
         current.base = saved?.handoff ?? saved?.base ?? baseline;
         current.handoff = saved?.handoff ?? null;
         current.hasDraft = Boolean(saved);
+        try { current.settings = settings.load(localStorage, account, (saved ?? current.recovery)?.folder); }
+        catch { current.settings = { diskFolderId: '' }; }
         const text = saved?.text ?? baseline;
         loadFiles(current, saved);
         source.value = text;
@@ -2125,7 +2431,28 @@
           const normalized = core.safeUrl(url, origin);
           if (normalized) current.known.add(normalized);
         }
-        folder.value = saved?.folder ?? '';
+      }
+
+      function showSettings() {
+        closeUrl();
+        paletteBar.hidden = true;
+        colorToggle.setAttribute('aria-expanded', 'false');
+        folder.value = state.settings.diskFolderId;
+        const ready = state.account && composer.account(window) === state.account;
+        folder.disabled = saveSetting.disabled = !ready;
+        settingsMessage.textContent = ready ? '' : 'Откройте настройки после входа в Битрикс24.';
+        settingsMessage.removeAttribute('data-error');
+        settingsPanel.hidden = false;
+        settingsToggle.setAttribute('aria-expanded', 'true');
+        settingsPanel.scrollIntoView({ block: 'nearest' });
+        (ready ? folder : settingsPanel.querySelector('[data-action=settings-close]')).focus();
+      }
+
+      function closeSettings() {
+        settingsPanel.hidden = true;
+        settingsToggle.setAttribute('aria-expanded', 'false');
+        if (state.mode === 'visual') restoreSelection();
+        else settingsToggle.focus();
       }
 
       function restoreDraft() {
@@ -2207,6 +2534,7 @@
         delete urlBar.dataset.id;
         urlField.value = '';
         urlLabel.value = '';
+        thumbnails.checked = false;
         if (state) state.addToLine = null;
       }
 
@@ -2217,7 +2545,13 @@
         urlLabel.hidden = action !== 'link';
         chooseFiles.hidden = action !== 'media';
         mediaHelp.hidden = action !== 'media';
+        thumbnailsLabel.hidden = action !== 'media';
         state.addToLine = row;
+        if (action === 'media') {
+          const current = Number.isInteger(row) && core.mediaLine(value().split('\n')[row] ?? '', origin, state.known);
+          thumbnails.checked = Boolean(current && current.every(image => image.icon));
+          updateMediaForm();
+        }
         urlField.placeholder = action === 'media' ? 'URL изображений через пробел' : 'https://…';
         if (id) urlBar.dataset.id = id;
         if (action === 'link') {
@@ -2232,6 +2566,12 @@
           } else urlLabel.value = state.range?.toString() ?? '';
         }
         urlField.focus();
+      }
+
+      function updateMediaForm() {
+        chooseFiles.hidden = thumbnails.checked;
+        mediaHelp.textContent = thumbnails.checked ? 'Укажите URL изображений для миниатюр размером до 100 px.' :
+          'Одна картинка — отдельная строка. Несколько адресов или файлов за раз — галерея.';
       }
 
       function refreshRows() {
@@ -2259,7 +2599,8 @@
           if (!insertFragment(link)) { say('Не удалось вставить ссылку.', true); return; }
         } else {
           for (const url of urls) state.known.add(url);
-          if (!addPictures(urls.map(url => ({ url })))) { say('Не удалось вставить строку изображений.', true); return; }
+          const row = urls.map(url => thumbnails.checked ? { url, icon: { size: '100' } } : { url });
+          if (!addPictures(row)) { say('Не удалось вставить строку изображений.', true); return; }
         }
         closeUrl();
         say();
@@ -2425,7 +2766,9 @@
           remove = last - start + 1;
           body = lines.slice(start, last + 1).join('\n');
         } else if (lines[start]) start++;
-        const block = (type === 'callout' ? core.calloutSource(key, body) : core.templateSource(key)).split('\n');
+        const presetSource = type === 'callout' ? core.calloutSource(key, body) :
+          type === 'example' ? examples[key].text : core.templateSource(key);
+        const block = presetSource.split('\n');
         lines.splice(start, remove, ...block, '');
         replaceVisual(lines, start + (type === 'callout' ? 1 : 0));
         const selectText = document.createRange();
@@ -2469,8 +2812,8 @@
       async function uploadFiles() {
         const current = state;
         if (current.uploading) return;
-        const folderId = folder.value.trim();
-        if (!disk.validId(folderId)) { say('Укажите числовой ID папки Диска.', true); folder.focus(); return; }
+        const folderId = current.settings.diskFolderId;
+        if (!settings.validFolder(folderId)) { showSettings(); return; }
         const sameSession = () => current.account && composer.account(window) === current.account &&
           current.native.isConnected && composer.context(window, current.native) === current.key;
         if (!sameSession()) {
@@ -2600,6 +2943,7 @@
 
       const commands = new Set(styles.map(([, action]) => action));
       dialog.addEventListener('click', event => {
+        if (!styleMenu.contains(event.target)) styleMenu.open = false;
         const control = event.target.closest('button[data-action]');
         if (!control || !state?.ready) return;
         const action = control.dataset.action;
@@ -2610,6 +2954,15 @@
         }
         switch (action) {
           case 'undo': case 'redo': stepHistory(action === 'undo' ? -1 : 1); break;
+          case 'settings': showSettings(); break;
+          case 'settings-close': closeSettings(); break;
+          case 'style': {
+            const choice = control.dataset.style;
+            styleMenu.open = false;
+            if (/^\d+$/.test(choice) && state.range && !state.range.collapsed) formatSelection('fontSize', choice + 'px');
+            else lineStyle(choice);
+            break;
+          }
           case 'close':
             if (state.uploading || state.transferring) say('Дождитесь завершения операции.');
             else close();
@@ -2634,7 +2987,7 @@
               mode('visual');
             } else {
               diskBar.scrollIntoView({ block: 'nearest' });
-              folder.focus();
+              (upload.hidden ? diskSettings : upload).focus();
             }
             break;
           case 'recover': restoreDraft(); break;
@@ -2693,10 +3046,33 @@
         if (state.uploading || state.transferring) say('Дождитесь завершения операции.');
         else close();
       });
-      sizes.addEventListener('change', () => {
-        if (/^\d+$/.test(sizes.value) && state.range && !state.range.collapsed) formatSelection('fontSize', sizes.value + 'px');
-        else if (sizes.value) lineStyle(sizes.value);
-        sizes.value = '';
+      styleMenu.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && styleMenu.open) {
+          event.preventDefault();
+          event.stopPropagation();
+          styleMenu.open = false;
+          styleSummary.focus();
+        }
+      });
+      settingsForm.addEventListener('submit', event => {
+        event.preventDefault();
+        if (state.account !== composer.account(window)) {
+          settingsMessage.textContent = 'Аккаунт изменился. Откройте редактор снова.';
+          settingsMessage.setAttribute('data-error', '');
+          return;
+        }
+        const id = folder.value.trim();
+        try {
+          if (id && !settings.validFolder(id)) throw Error('Введите положительный числовой ID папки.');
+          state.settings = settings.write(localStorage, state.account, { diskFolderId: id });
+        } catch (error) {
+          settingsMessage.textContent = error.name === 'Error' ? error.message : 'Браузер не смог сохранить настройки.';
+          settingsMessage.setAttribute('data-error', '');
+          return;
+        }
+        closeSettings();
+        say(id ? `Папка №${id} сохранена для этого аккаунта.` : 'Настройка папки очищена.');
+        update();
       });
       accent.addEventListener('change', () => {
         if (accent.value) preset(...accent.value.split(':'));
@@ -2709,6 +3085,7 @@
         extras.value = '';
       });
       picker.addEventListener('change', () => chooseColor(picker.value));
+      thumbnails.addEventListener('change', updateMediaForm);
       urlBar.addEventListener('submit', event => { event.preventDefault(); submitUrl(); });
       files.addEventListener('change', () => { addFiles(files); files.value = ''; });
       canvas.addEventListener('input', event => { rememberSelection(); record(event); });
@@ -2721,6 +3098,15 @@
         document.execCommand(command);
       });
       source.addEventListener('input', record);
+      source.addEventListener('paste', event => {
+        const text = event.clipboardData?.getData('text/plain');
+        if (!text) return;
+        const imported = core.importSource(text, origin);
+        if (imported === text) return;
+        event.preventDefault();
+        source.setRangeText(imported, source.selectionStart, source.selectionEnd, 'end');
+        record();
+      });
       for (const editor of [canvas, source]) {
         editor.addEventListener('keydown', event => {
           if ((!event.ctrlKey && !event.metaKey) || event.altKey) return;
@@ -2737,7 +3123,12 @@
           }
         });
       }
-      folder.addEventListener('input', update);
+      window.addEventListener('storage', event => {
+        if (!state?.ready || !state.account || event.key !== settings.key(state.account)) return;
+        try { state.settings = settings.read(localStorage, state.account) ?? { diskFolderId: '' }; }
+        catch { return; }
+        update();
+      });
       function showImageError(event) {
         if (!event.target.matches?.('img')) return;
         event.target.hidden = true;

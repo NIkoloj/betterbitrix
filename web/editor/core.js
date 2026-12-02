@@ -6,6 +6,7 @@
   const fileLimits = { maxFileSize, maxDraftFilesSize };
   const imageTypes = /^image\/(?:png|jpeg|gif|webp|avif|bmp)$/i;
   const imagePath = /\.(?:png|jpe?g|gif|webp|avif|bmp)$/i;
+  const diskImagePath = /^\/disk\/(showFile|downloadFile)\/\d+\/?$/i;
   const imageToken = /^\[\[local-image:([a-f0-9-]{36})\]\]$/i;
   const credentials = /^(?:auth|authorization|sessid|csrf(?:[-_]?token)?|access[-_]?token|refresh[-_]?token|webhook|_esd)$/i;
   const messageLimit = 20000;
@@ -28,7 +29,7 @@
   function safeUrl(value, origin) {
     if (typeof value !== 'string' || /[\s\[\]<>"'\u0000-\u0020\u007f]/u.test(value)) return null;
     try {
-      const internal = value.startsWith('/disk/showFile/');
+      const internal = diskImagePath.test(value.split('?')[0]);
       if (!internal && !/^https?:\/\//i.test(value)) return null;
       const url = new URL(value, origin);
       if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null;
@@ -38,23 +39,64 @@
     } catch { return null; }
   }
 
+  function parseIcon(word, origin) {
+    const tag = /^\[icon=([^\s\]]+)([^\]]*)\]$/i.exec(word);
+    if (!tag) return null;
+    const url = safeUrl(tag[1], origin);
+    if (!url) return null;
+    const icon = {};
+    for (const raw of tag[2].trim().split(/\s+/u).filter(Boolean)) {
+      const attribute = /^(size|width|height|title)=([\p{L}\p{N}_.-]+)$/iu.exec(raw);
+      if (!attribute) return null;
+      const name = attribute[1].toLowerCase();
+      const value = attribute[2];
+      if (Object.hasOwn(icon, name) || (name === 'title' ? value.length > 100 : !/^(?:[1-9]\d?|100)$/.test(value))) return null;
+      icon[name] = value;
+    }
+    return { url, icon };
+  }
+
   function mediaLine(line, origin, known = new Set()) {
-    const words = line.trim().split(/[ \t\u00a0\u2003]+/u);
+    const words = line.trim().match(/\[icon=[^\]\r\n]+\]|\S+/giu);
+    if (!words) return null;
     const row = words.map(word => {
+      if (/^\[icon=/i.test(word)) return parseIcon(word, origin);
       const local = word.match(imageToken);
       if (local) return { id: local[1] };
       const url = safeUrl(word, origin);
       if (!url) return null;
       const parsed = new URL(url);
+      const diskPath = parsed.origin === origin && diskImagePath.exec(parsed.pathname);
       if (known.has(url) || imagePath.test(parsed.pathname) ||
-          (parsed.origin === origin && /^\/disk\/showFile\/\d+\/?$/i.test(parsed.pathname))) return { url };
+        (diskPath && (diskPath[1].toLowerCase() === 'showfile' || imagePath.test(parsed.searchParams.get('filename') ?? '')))) return { url };
       return null;
     });
     return row.every(Boolean) ? row : null;
   }
 
   function mediaSource(row, resolveLocal = id => `[[local-image:${id}]]`) {
-    return row.map(image => image.url ?? resolveLocal(image.id)).join('\u2003');
+    return row.map(image => {
+      if (!image.icon) return image.url ?? resolveLocal(image.id);
+      const options = Object.entries(image.icon).map(([key, value]) => ` ${key}=${value}`).join('');
+      return `[icon=${image.url}${options}]`;
+    }).join(row.every(image => image.icon) ? ' ' : '\u2003');
+  }
+
+  function importSource(value, origin) {
+    const text = value.replace(/\r\n?/g, '\n');
+    const chatLineBreaks = (text.match(/\\\n/g) ?? []).length > 2 &&
+      /(?:https?\\:\/\/|^\\>>|\[size=\d+\])/im.test(text);
+    return text.split(/(\[code\][\s\S]*?\[\/code\])/gi).map((part, index) => {
+      if (index % 2) return part;
+      const decoded = part.replace(/https?\\:\/\//gi, scheme => scheme.replace('\\', ''))
+        .replace(/https?:\/\/[^\s\[\]]+/gi, url => url.replace(/\\\./g, '.'))
+        .replace(/\[(put|send)=[^\]\r\n]*\]([\s\S]*?)\[\/\1\]/gi, '$2')
+        .replace(/^\\(?=>>)/gm, '');
+      return (chatLineBreaks ? decoded.replace(/(^|[^\\])\\(?=\n|$)/gm, '$1') : decoded).split('\n').map(line => {
+        const aligned = /^\[size=\d+\][ \t\u00a0\u2003]+\[\/size\]([\s\S]+)$/i.exec(line);
+        return aligned && mediaLine(aligned[1], origin) ? aligned[1].trimStart() : line;
+      }).join('\n');
+    }).join('');
   }
 
   // Recognize paired tokens first, so an unmatched or unknown tag remains literal.
@@ -243,9 +285,12 @@
   }
 
   function outgoing(source, uploaded, origin, known, omitLocal = false) {
-    const unsafeLinks = source.replace(/\[code\][\s\S]*?\[\/code\]/gi, '').matchAll(/\[url(?:=([^\]\r\n]+))?\]([\s\S]*?)\[\/url\]/gi);
-    for (const match of unsafeLinks) {
+    const outsideCode = source.replace(/\[code\][\s\S]*?\[\/code\]/gi, '');
+    for (const match of outsideCode.matchAll(/\[url(?:=([^\]\r\n]+))?\]([\s\S]*?)\[\/url\]/gi)) {
       if (!safeUrl(match[1] ?? match[2], origin)) throw Error('В сообщении есть небезопасная ссылка. Проверьте её адрес.');
+    }
+    for (const match of outsideCode.matchAll(/\[icon=[^\]\r\n]*\]/gi)) {
+      if (!parseIcon(match[0], origin)) throw Error('Проверьте ссылку и параметры миниатюры [icon].');
     }
     const text = serializeMedia(source, uploaded, origin, known, omitLocal);
     if (/\[\[local-image:/i.test(text)) throw Error('Загрузите изображения или удалите их перед переносом.');
@@ -281,7 +326,7 @@
   }
 
   const core = { safeUrl, mediaLine, mediaSource, inlineLines, visualSource, collectImages, numberedOrQuoted,
-    outgoing, serializeMedia, plainLine, calloutSource, templateSource, callouts, palette, templates, editHistory, fileLimits, separator };
+    outgoing, serializeMedia, importSource, plainLine, calloutSource, templateSource, callouts, palette, templates, editHistory, fileLimits, separator };
   if (typeof window === 'undefined') module.exports = core;
   else editorModules.core = core;
 })();
