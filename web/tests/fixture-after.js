@@ -40,10 +40,12 @@
   function waitFor(fn, name) {
     return new Promise((resolve, reject) => {
       let attempts = 0;
-      function poll() {
-        if (fn()) resolve();
-        else if (++attempts > 250) reject(Error('Timed out: ' + name + ' | ' + status()));
-        else setTimeout(poll, 15);
+      async function poll() {
+        try {
+          if (await fn()) resolve();
+          else if (++attempts > 250) reject(Error('Timed out: ' + name + ' | ' + status()));
+          else setTimeout(poll, 15);
+        } catch (error) { reject(error); }
       }
       poll();
     });
@@ -116,14 +118,15 @@
     root.querySelector('form').requestSubmit();
   }
 
-  function readStoredDraft(key) {
+  function readStoredDraft(key, value) {
     return new Promise((resolve, reject) => {
       const request = indexedDB.open('betterbitrix-editor-drafts', 1);
       request.onerror = () => reject(request.error);
       request.onsuccess = () => {
         const db = request.result;
-        const tx = db.transaction('drafts', 'readonly');
-        const draft = tx.objectStore('drafts').get(key);
+        const tx = db.transaction('drafts', value ? 'readwrite' : 'readonly');
+        const store = tx.objectStore('drafts');
+        const draft = value ? store.put(value, key) : store.get(key);
         tx.oncomplete = () => { db.close(); resolve(draft.result); };
         tx.onabort = () => { db.close(); reject(tx.error); };
       };
@@ -320,14 +323,16 @@
     setFolder('317');
     check(root.querySelector('#editor-settings').hidden && !root.querySelector('[data-action=upload]').hidden &&
       localStorage.getItem('betterbitrix-editor:settings:72')?.includes('317'), 'Disk folder is saved as an account setting');
-    act('upload');
-    await waitFor(() => canvas.querySelectorAll('button[data-action=resolve]').length === 1 && status().includes('вернул ID'), 'mock disk upload');
-    check(requests.length === 2 && requests.every(request => request.method === 'disk.folder.uploadfile'), 'session adapter uses only disk upload');
-    act('resolve');
-    urlForm(location.origin + '/disk/showFile/102/');
+    await waitFor(() => requests.length === 1 && root.querySelector('[data-action=apply]').disabled, 'automatic upload begins after setting the folder');
     act('close');
+    check(!modal.open, 'editor can close during an active upload');
     await open();
-    check(!canvas.querySelector('button[data-action=resolve]'), 'resolved image URL survives reopening draft');
+    await waitFor(() => !canvas.querySelector('button[data-action=resolve]') && !root.querySelector('[data-action=apply]').disabled, 'disk links resolve automatically');
+    check(requests.length === 2 && requests.every(request => request.method === 'disk.folder.uploadfile'), 'each image is uploaded once across reopening');
+    const diskText = read();
+    check(diskText.includes('/disk/showFile/101/?signature=fixture') &&
+      diskText.includes('/disk/showFile/102/?ncc=1&filename=capture.png') && !diskText.includes('local-image'),
+      'both links are visible in BBCode without manual entry', diskText);
     act('apply');
     check(!modal.open && inputs === 1 && sends === 0, 'ordinary composer receives input without clicking send');
     check(native.value.includes('/disk/showFile/101/?signature=fixture') && native.value.includes('/disk/showFile/102/') && !native.value.includes('auth='), 'handoff includes only recipient image links', native.value);
@@ -348,6 +353,22 @@
     check(root.querySelector('.folder').value === '317', 'another chat on the same account uses the saved folder');
     act('settings-close');
     act('close');
+    const oldImage = crypto.randomUUID();
+    await readStoredDraft('72:chat509', {
+      base: '', text: `Старый черновик\n[[local-image:${oldImage}]]`,
+      files: [[oldImage, { file: image, diskId: '140' }]]
+    });
+    document.querySelector('section').dataset.dialogId = 'chat509';
+    native.value = '';
+    await open();
+    await waitFor(() => canvas.querySelector('a[href*="/disk/showFile/140/"]'), 'recover old uploaded file');
+    check(requests.length === 2, 'an existing Disk ID resolves without a duplicate upload');
+    select(canvas, canvas.childNodes.length);
+    fileEvent('paste');
+    await waitFor(() => canvas.querySelector('a[href*="/disk/showFile/103/"]'), 'upload a freshly pasted file with saved settings');
+    check(requests.length === 3 && read().includes('/disk/showFile/103/'), 'configured folder starts upload immediately on paste');
+    act('close');
+    native.value = 'Новая версия штатного поля';
     document.querySelector('section').removeAttribute('data-dialog-id');
     native.__vueParentComponent = { props: { dialogId: 'chat503' } };
     await open();
@@ -356,9 +377,22 @@
     delete native.__vueParentComponent;
     await open();
     check(root.querySelector('button[data-action="apply"]').textContent === 'В текущее поле', 'unknown dialog permits a guarded native handoff');
+    setFolder('');
     setSource('Текст со скриншотом');
     select(textIn(canvas, 'Текст со скриншотом'), 'Текст со скриншотом'.length);
     fileEvent('paste');
+    act('close');
+    await open();
+    setSource('Отдельный черновик');
+    act('close');
+    await open();
+    const savedPicker = root.querySelector('select[aria-label="Сохранённые черновики"]');
+    const selectedDraft = [...savedPicker.options].find(option => option.textContent.includes('Текст со скриншотом'));
+    check(!savedPicker.hidden && savedPicker.options.length === 3 && selectedDraft,
+      'multiple drafts with unknown dialogs remain available after closing');
+    savedPicker.value = selectedDraft.value;
+    savedPicker.dispatchEvent(new Event('change'));
+    await waitFor(() => canvas.textContent.includes('Текст со скриншотом') && canvas.querySelector('img'), 'restore unbound text and file');
     act('apply');
     check(modal.open && inputs === 1, 'unknown chat and local image require explicit handoff');
     act('native-image');
@@ -389,6 +423,19 @@
       act('apply');
       check(!modal.open && expected.test(native.value) && sends === 0, 'worked example transfers to the native composer: ' + example);
     }
+    document.querySelector('section').dataset.dialogId = 'chat507';
+    native.value = '';
+    await open();
+    setSource('Подтверждённое сообщение');
+    act('apply');
+    const sentText = native.value;
+    const event = { chatId: 507, dialogId: 'chat507', message: { id: 473, senderId: 72, text: sentText } };
+    window.receiveChatMessage({ ...event, chatId: 508, dialogId: 'chat508' });
+    window.receiveChatMessage({ ...event, message: { ...event.message, text: 'Чужой текст' } });
+    check((await readStoredDraft('72:chat507'))?.handoff === sentText, 'unrelated server events do not clear a draft');
+    window.receiveChatMessage(event);
+    await waitFor(async () => !await readStoredDraft('72:chat507'), 'matching server event consumed');
+    check(!await readStoredDraft('72:chat507'), 'confirmed native send clears the matching draft');
 
     document.querySelector('#result').textContent = 'PASS\n' + pass.join('\n');
   } catch (error) {

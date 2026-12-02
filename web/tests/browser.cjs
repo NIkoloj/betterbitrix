@@ -83,7 +83,7 @@ async function main() {
     } else if (files.has(url.pathname)) {
       const [file, type] = files.get(url.pathname);
       response.writeHead(200, { 'Content-Type': type + '; charset=utf-8' }).end(await fs.readFile(path.join(__dirname, file)));
-    } else if (['/a.png', '/b.png', '/disk/showFile/101/', '/disk/showFile/102/'].includes(url.pathname) ||
+    } else if (['/a.png', '/b.png', '/disk/showFile/101/', '/disk/showFile/102/', '/disk/showFile/103/', '/disk/showFile/140/'].includes(url.pathname) ||
       url.pathname.startsWith('/example-image/')) {
       response.writeHead(200, { 'Content-Type': 'image/png' }).end(png);
     } else if (url.pathname === '/cover.png' || url.pathname === '/example-photo/1018/1200/400.jpg') {
@@ -100,6 +100,7 @@ async function main() {
       const ID = 101 + uploaded++;
       const result = { ID, DOWNLOAD_URL: origin + '/rest/download.json?auth=fixture' };
       if (ID === 101) result.urlShow = origin + '/disk/showFile/101/?signature=fixture';
+      await pause(120);
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ result }));
     } else response.writeHead(404).end();
   });

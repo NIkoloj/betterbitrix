@@ -54,10 +54,30 @@
     const href = core.safeUrl(value, origin);
     if (!href || !validId(id)) return null;
     const url = new URL(href);
-    return url.origin === origin && new RegExp(`^/disk/showFile/${id}/?$`, 'i').test(url.pathname) ? href : null;
+    return url.origin === origin && new RegExp(`^/disk/showFile/${id}/?$`, 'i').test(url.pathname) &&
+      ![...url.searchParams.keys()].some(key => /^(?:token|key|password)$/i.test(key)) ? href : null;
   }
 
-  async function upload(file, folderId, { origin, call, fetch }) {
+  async function resolveView(id, filename, origin, fetch) {
+    if (!validId(id)) return null;
+    // Bitrix documents this browser route separately from the REST download URL.
+    const url = new URL(`/disk/showFile/${id}/`, origin);
+    url.searchParams.set('ncc', '1');
+    if (filename) url.searchParams.set('filename', filename);
+    const options = { credentials: 'same-origin', redirect: 'error', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(10000) };
+    try {
+      let response = await fetch(url.href, { ...options, method: 'HEAD' });
+      if (response.status === 405 || response.status === 501 ||
+        (response.ok && !response.headers.get('Content-Type'))) {
+        response = await fetch(url.href, { ...options, method: 'GET', headers: { Range: 'bytes=0-63' } });
+        await response.body?.cancel().catch(() => {});
+      }
+      return response.ok && /^image\/(?:png|jpe?g|gif|webp|avif|bmp|x-ms-bmp)(?:\s*;|$)/i.test(response.headers.get('Content-Type') ?? '') ?
+        url.href : null;
+    } catch { return null; }
+  }
+
+  async function upload(file, folderId, { origin, call, fetch, beforePost }) {
     if (!validId(folderId)) throw Error('Укажите ID папки Диска с доступом для получателей.');
     if (!core.collectImages({ files: [file] }).images.length) throw Error('Этот файл нельзя загрузить как изображение.');
     const ticket = await call('disk.folder.uploadfile', { id: Number(folderId), generateUniqueName: true });
@@ -70,8 +90,9 @@
 
     const body = new FormData();
     body.append(ticket.field, file, file.name);
-    const uncertain = () => Error('Диск не подтвердил загрузку. Проверьте папку перед повтором.');
+    const uncertain = () => Object.assign(Error('Диск не подтвердил загрузку. Проверьте папку перед повтором.'), { uncertain: true });
     let response, raw;
+    await beforePost?.();
     try {
       response = await fetch(dest.href, {
         method: 'POST', credentials: 'same-origin', redirect: 'error', body,
@@ -89,7 +110,7 @@
     return { id, url };
   }
 
-  const api = { upload, viewUrl, validId, sessionRest };
+  const api = { upload, resolveView, viewUrl, validId, sessionRest };
   if (typeof window === 'undefined') module.exports = api;
   else editorModules.disk = api;
 })();

@@ -1,5 +1,5 @@
 BetterBitrix userscript
-Version: 2.4.2
+Version: 2.4.3
 
 Included:
 - visual chat message editor with BBCode, preview, image rows and local drafts;

@@ -116,5 +116,84 @@
     });
   }
 
-  editorModules.composer = { composers, account, context, draftText, verifyHandoff, handoff, draftStorage };
+  async function changeDraft(key, revise) {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction('drafts', 'readwrite');
+      const store = transaction.objectStore('drafts');
+      const request = store.get(key);
+      let changed = false;
+      request.onsuccess = () => {
+        if (!request.result) return;
+        const next = revise(request.result);
+        if (next === undefined) return;
+        changed = true;
+        if (next === null) store.delete(key);
+        else store.put(next, key);
+      };
+      transaction.oncomplete = () => resolve(changed);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  }
+
+  const unboundPrefix = account => `unbound:${account}:`;
+  async function unboundDrafts(account) {
+    const db = await openDb();
+    const prefix = unboundPrefix(account);
+    return new Promise((resolve, reject) => {
+      const store = db.transaction('drafts', 'readonly').objectStore('drafts');
+      const request = store.openCursor(IDBKeyRange.bound(prefix, prefix + '\uffff'));
+      const entries = [];
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) { resolve(entries); return; }
+        entries.push([cursor.key, cursor.value]);
+        cursor.continue();
+      };
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  function sentMessage(params, draft) {
+    const message = params?.message;
+    const sender = String(message?.senderId ?? message?.authorId ?? message?.author_id ?? params?.senderId ?? '');
+    const chat = String(params?.chatId ?? message?.chatId ?? message?.chat_id ?? '');
+    const dialog = String(params?.dialogId ?? message?.dialogId ?? '');
+    const target = draft.key.slice(draft.account.length + 1);
+    const group = /^(?:room:|chat)(\d+)$/.exec(target);
+    const outgoing = message?.text;
+    const receivedAt = typeof message?.date === 'string' ? Date.parse(message.date) : NaN;
+    return accountId.test(String(message?.id ?? '')) && sender === draft.account &&
+      (!Number.isFinite(receivedAt) || receivedAt >= draft.notBefore) &&
+      (dialog === target || Boolean(group && group[1] === chat)) &&
+      typeof outgoing === 'string' && outgoing.replace(/\r\n?/g, '\n').trim() === draft.text.trim();
+  }
+
+  function watchSend(page, draft, onReceipt) {
+    if (!draft.key || !draft.text.trim()) return;
+    const pull = page.BX?.PULL;
+    if (typeof pull?.subscribe !== 'function') return;
+    const releases = [];
+    let active = true;
+    const stop = () => {
+      if (!active) return;
+      active = false;
+      for (const release of releases) {
+        try { if (typeof release === 'function') release(); } catch { /* The client may already be detached. */ }
+      }
+    };
+    for (const command of ['message', 'messageChat', 'messageAdd']) {
+      try {
+        releases.push(pull.subscribe({ moduleId: 'im', command, callback(params) {
+          if (!active || account(page) !== draft.account || !sentMessage(params, draft)) return;
+          stop();
+          onReceipt();
+        } }));
+      } catch { /* Older clients may expose only part of the subscription contract. */ }
+    }
+    return stop;
+  }
+
+  editorModules.composer = { composers, account, context, draftText, verifyHandoff, handoff,
+    draftStorage, changeDraft, unboundPrefix, unboundDrafts, watchSend };
 })();

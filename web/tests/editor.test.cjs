@@ -192,6 +192,7 @@ test('Disk view URL must come from the portal, match the uploaded ID and omit se
   assert.deepEqual(await disk.upload(file, 8, common), { id: '12', url: good });
   assert.equal(disk.viewUrl(good, 13, origin), null);
   assert.equal(disk.viewUrl(good + '&sessid=fixture', 12, origin), null);
+  assert.equal(disk.viewUrl(good + '&token=fixture', 12, origin), null);
   let uploads = 0;
   for (const target of ['https://outside.example/rest/upload.json', origin + '/rest/im.message.add', origin + '/disk/showFile/12/']) {
     await assert.rejects(disk.upload(file, 8, {
@@ -199,4 +200,34 @@ test('Disk view URL must come from the portal, match the uploaded ID and omit se
     }), /неподдерживаемый адрес/);
   }
   assert.equal(uploads, 0);
+});
+
+test('Disk IDs resolve to session-scoped content URLs only after an image response', async () => {
+  const requests = [];
+  const resolved = await disk.resolveView('52', 'скриншот.png', origin, (url, options) => {
+    requests.push([url, options]);
+    return new Response(null, { headers: { 'Content-Type': 'image/png' } });
+  });
+  const url = new URL(resolved);
+  assert.equal(url.origin, origin);
+  assert.equal(url.pathname, '/disk/showFile/52/');
+  assert.equal(url.searchParams.get('filename'), 'скриншот.png');
+  assert.equal(requests[0][1].method, 'HEAD');
+  assert.equal(requests[0][1].credentials, 'same-origin');
+  assert.equal(requests[0][1].redirect, 'error');
+  assert.equal(await disk.resolveView('52', 'photo.png', origin, () => new Response('', {
+    headers: { 'Content-Type': 'text/html' }
+  })), null);
+  assert.equal(await disk.resolveView('52', 'photo.png', origin, () => { throw Error('Login redirect'); }), null);
+});
+
+test('Disk image verification falls back to a bounded range request when HEAD is unavailable', async () => {
+  const requests = [];
+  const resolved = await disk.resolveView('52', 'photo.png', origin, (url, options) => {
+    requests.push(options);
+    if (options.method === 'HEAD') return new Response(null, { status: 405 });
+    return new Response(null, { status: 206, headers: { 'Content-Type': 'image/png' } });
+  });
+  assert.equal(resolved, origin + '/disk/showFile/52/?ncc=1&filename=photo.png');
+  assert.equal(requests[1].headers.Range, 'bytes=0-63');
 });

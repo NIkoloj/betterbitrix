@@ -5,7 +5,8 @@
   const origin = location.origin;
   const mounts = new Map();
   const memory = new Map();
-  const fieldBackups = new WeakMap();
+  const uploadJobs = new Map();
+  const sendWatchers = new Map();
   let state;
   let scanFrame;
   let backupTimer;
@@ -173,7 +174,9 @@
   const apply = button('В поле чата', 'apply', 'primary');
   const recover = button('Восстановить черновик', 'recover');
   recover.hidden = true;
-  footer.append(status, group(recover, button('Копировать BBCode', 'copy'), apply));
+  const draftPicker = select('Сохранённые черновики', []);
+  draftPicker.hidden = true;
+  footer.append(status, group(recover, draftPicker, button('Копировать BBCode', 'copy'), apply));
   frame.append(header, center, delivery, footer);
   dialog.append(frame);
   shadow.append(dialog, handoffNotice);
@@ -216,7 +219,8 @@
         else { link.append(pic); figure.append(link); }
         const fallback = element('a', { href, target: '_blank', rel: 'noopener noreferrer', textContent: displayUrl ?? label, className: 'broken', hidden: true });
         figure.append(fallback);
-        const status = local?.error ?? (local?.uploading ? 'Загрузка на Диск…' : local && !displayUrl ? 'Локальный файл' : '');
+        const status = uploadJobs.has(image.id) ? (local?.diskId ? 'Проверяем ссылку Диска…' : 'Загружаем на Диск…') :
+          local?.error || (local?.uncertain ? 'Диск не подтвердил загрузку.' : local && !displayUrl ? 'Локальный файл' : '');
         if (status) figure.append(element('figcaption', { textContent: status }));
       } else {
         figure.append(element('span', { textContent: 'Файл недоступен. Добавьте изображение заново.' }));
@@ -233,6 +237,7 @@
           controls.append(resolve);
         }
         const save = element('a', { href: objectUrl, download: local.file.name, textContent: 'Скачать оригинал' });
+        if (local.view) controls.append(element('a', { href: local.view, target: '_blank', rel: 'noopener noreferrer', textContent: 'Ссылка Диска' }));
         controls.append(save);
       }
     }
@@ -331,6 +336,7 @@
   function record(event) {
     if (!state?.ready) return;
     const text = value();
+    if (state.handoffId) invalidateHandoff(state, text);
     const range = state.range;
     let cursor = state.editMode === 'source' ? source.selectionStart : null;
     if (state.editMode === 'visual' && range && canvas.contains(range.endContainer)) {
@@ -384,51 +390,68 @@
     if (!state?.ready) return;
     const current = state;
     const text = value();
+    if (current.handoffId || current.acknowledged != null) {
+      const sentContent = invalidateHandoff(current, text);
+      if (current.acknowledged === sentContent) return;
+    }
+    current.acknowledged = null;
     const localIds = usedFiles(text);
-    const savedState = JSON.stringify([text, current.handoff, localIds.map(id => {
-      const { view, diskId } = current.files.get(id);
-      return [id, view, diskId];
+    const savedState = JSON.stringify([text, current.handoff, current.handoffId, localIds.map(id => {
+      const { view, diskId, uncertain, error } = current.files.get(id);
+      return [id, view, diskId, uncertain, error];
     })]);
-    if (savedState === current.savedState) return;
+    if (savedState === current.savedState) return current.pendingSave;
     current.savedState = savedState;
     if (text === current.base && !current.hasDraft && !current.handoff) return;
     const draft = text === current.base && !current.handoff ? null : {
-      text, base: current.base, handoff: current.handoff, known: [...current.known],
+      text, base: current.base, handoff: current.handoff, handoffId: current.handoffId, updatedAt: Date.now(), known: [...current.known],
       files: localIds.map(id => {
-        const { file, view, diskId } = current.files.get(id);
-        return [id, { file, view, diskId }];
+        const { file, view, diskId, uncertain, error } = current.files.get(id);
+        return [id, { file, view, diskId, uncertain, error }];
       })
     };
     current.hasDraft = Boolean(draft);
-    if (!current.key) {
-      if (current.handoff && draft) fieldBackups.set(current.native, { draft, account: current.account, location: current.location });
-      return;
-    }
-    if (draft) memory.set(current.key, draft);
-    else memory.delete(current.key);
-    composer.draftStorage(current.key, draft).catch(() => {
+    if (draft) memory.set(current.storageKey, draft);
+    else memory.delete(current.storageKey);
+    if (!current.account) return;
+    current.pendingSave = composer.draftStorage(current.storageKey, draft).catch(() => {
       if (state === current) say('Черновик доступен до обновления страницы. Хранилище браузера недоступно.', true);
     });
+    return current.pendingSave;
   }
   function update() {
     if (!state?.ready) return;
     clearTimeout(backupTimer);
     backupTimer = setTimeout(save, 250);
-    const pending = usedFiles(value()).some(id => !state.files.get(id).view && !state.files.get(id).diskId);
-    diskBar.hidden = !pending || (state.mode === 'preview' && !state.diskOptions);
+    const images = usedFiles(value());
+    const pending = images.filter(id => !state.files.get(id).view);
+    const uploading = images.some(id => uploadJobs.has(id));
+    diskBar.hidden = !pending.length || (state.mode === 'preview' && !state.diskOptions);
     const configured = state.settings.diskFolderId;
-    upload.hidden = !configured;
+    upload.hidden = !configured && !pending.some(id => state.files.get(id).diskId);
+    upload.textContent = uploading ? 'Диск обрабатывает файлы…' : 'Повторить проверку';
+    upload.setAttribute('aria-label', upload.textContent);
     diskSettings.textContent = configured ? 'Изменить папку' : 'Указать папку';
     diskSettings.setAttribute('aria-label', diskSettings.textContent);
     diskFolder.textContent = configured ?
-      `Папка №${configured}. Загрузка нужна для показа изображений в тексте.` :
+      `Папка №${configured}. Изображения загружаются автоматически.` :
       'Выберите папку Диска один раз, чтобы загружать изображения для показа в тексте.';
-    upload.disabled = Boolean(state.uploading);
-    apply.disabled = Boolean(state.uploading || state.transferring);
+    upload.disabled = uploading;
+    apply.disabled = Boolean(uploading || state.transferring);
   }
 
   function knownAttachments() {
     return new Map([...state.files].filter(([, local]) => local.view).map(([id, local]) => [id, local.view]));
+  }
+
+  function invalidateHandoff(current, text) {
+    const outgoing = core.serializeMedia(text, knownAttachments(), origin, current.known);
+    if (current.handoffId && outgoing !== current.handoff) {
+      current.handoffId = null;
+      sendWatchers.get(current.storageKey)?.();
+      sendWatchers.delete(current.storageKey);
+    }
+    return outgoing;
   }
 
   function renderPreview(text) {
@@ -460,7 +483,8 @@
       widths.children[0].setAttribute('aria-pressed', String(!preview.hasAttribute('data-narrow')));
       widths.children[1].setAttribute('aria-pressed', String(preview.hasAttribute('data-narrow')));
     } else if (name === 'source') {
-      if (source.value !== text) source.value = text;
+      const editable = core.serializeMedia(text, knownAttachments(), origin, state.known);
+      if (source.value !== editable) source.value = editable;
       state.editMode = name;
       source.focus();
     } else {
@@ -475,18 +499,22 @@
     if (state) return;
     const key = composer.context(window, native);
     const account = composer.account(window);
-    const current = state = { key, account, native, launch, files: new Map(), known: new Set(), mode: 'visual', editMode: 'visual', location: location.href };
+    const prefix = composer.unboundPrefix(account ?? 'session');
+    const storageKey = key ?? prefix + crypto.randomUUID();
+    const current = state = { key, storageKey, account, native, launch, files: new Map(), known: new Set(),
+      mode: 'visual', editMode: 'visual', location: location.href };
     const baseline = composer.draftText(native);
     apply.textContent = key ? 'В поле чата' : 'В текущее поле';
     handoffNotice.hidden = true;
     let saved;
-    if (key) {
-      try { saved = await composer.draftStorage(key); }
-      catch { current.storageOff = true; saved = memory.get(key); }
-    } else {
-      const backup = fieldBackups.get(native);
-      if (backup?.account === account && backup.location === current.location && backup.draft.handoff === baseline) saved = backup.draft;
-    }
+    const [bound, unbound] = await Promise.allSettled([
+      key ? composer.draftStorage(key) : undefined,
+      account ? composer.unboundDrafts(account) : []
+    ]);
+    saved = bound.status === 'fulfilled' ? bound.value : memory.get(key);
+    current.storageOff = bound.status === 'rejected' || unbound.status === 'rejected';
+    const entries = unbound.status === 'fulfilled' ? unbound.value : [];
+    current.unbound = new Map([...entries, ...[...memory].filter(([id]) => id.startsWith(prefix))]);
     if (state !== current) return;
     if (!native.isConnected || composer.account(window) !== account || composer.context(window, native) !== key || !composer.composers(document).includes(native)) {
       state = null;
@@ -499,6 +527,7 @@
     recover.hidden = !current.recovery;
     current.base = saved?.handoff ?? saved?.base ?? baseline;
     current.handoff = saved?.handoff ?? null;
+    current.handoffId = saved?.handoffId ?? null;
     current.hasDraft = Boolean(saved);
     try { current.settings = settings.load(localStorage, account, (saved ?? current.recovery)?.folder); }
     catch { current.settings = { diskFolderId: '' }; }
@@ -508,12 +537,14 @@
     setVisual(text);
     current.history = core.editHistory({ text, cursor: null });
     current.ready = true;
+    refreshDraftPicker();
     say(!key ? 'Идентификатор чата недоступен. Перенос в текущее поле потребует подтверждения.' :
       current.storageOff ? 'Хранилище браузера недоступно. Черновик живёт до обновления страницы.' :
       current.base !== baseline ? 'В чате есть другая версия черновика. Доступно копирование BBCode.' :
       saved ? 'Черновик восстановлен.' : '');
     dialog.showModal();
     mode('visual');
+    void uploadFiles();
   }
 
   function loadFiles(current, saved) {
@@ -521,6 +552,7 @@
       if (!core.collectImages({ files: [local.file] }).images.length) continue;
       current.files.set(id, {
         file: local.file, view: core.safeUrl(local.view, origin),
+        uncertain: local.uncertain === true, error: typeof local.error === 'string' ? local.error : '',
         diskId: disk.validId(local.diskId) ? local.diskId : null, objectUrl: URL.createObjectURL(local.file)
       });
     }
@@ -557,13 +589,53 @@
     state.recovery = null;
     recover.hidden = true;
     loadFiles(state, draft);
+    state.handoffId = null;
     state.editMode = 'visual';
     setVisual(draft.text);
     mode('visual');
     record();
     say('Черновик восстановлен.');
+    void uploadFiles();
   }
 
+  function refreshDraftPicker() {
+    const entries = [...(state.unbound ?? [])].filter(([id]) => id !== state.storageKey)
+      .sort(([, left], [, right]) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0));
+    draftPicker.replaceChildren(new Option('Открыть черновик…', ''));
+    for (const [id, draft] of entries) {
+      const title = draft.text.split('\n').map(line => core.plainLine(line, origin).trim()).find(Boolean) || 'Изображения';
+      const time = draft.updatedAt ? new Date(draft.updatedAt).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) : '';
+      draftPicker.add(new Option(`${title.slice(0, 48)}${time ? ' · ' + time : ''}`, id));
+    }
+    draftPicker.hidden = !entries.length;
+  }
+
+  async function pickDraft(id) {
+    const current = state;
+    if (!id || !current?.unbound?.has(id) || current.transferring) return;
+    save();
+    const previous = memory.get(current.storageKey);
+    if (previous && current.storageKey.startsWith(composer.unboundPrefix(current.account ?? 'session'))) {
+      current.unbound.set(current.storageKey, previous);
+    }
+    let draft = current.unbound.get(id);
+    if (current.account) {
+      try { draft = await composer.draftStorage(id) ?? draft; } catch { /* Use the in-memory copy. */ }
+    }
+    if (state !== current || composer.account(window) !== current.account || composer.context(window, current.native) !== current.key) return;
+    for (const local of current.files.values()) URL.revokeObjectURL(local.objectUrl);
+    current.files.clear();
+    current.known.clear();
+    current.storageKey = id;
+    current.base = composer.draftText(current.native);
+    current.handoff = draft.handoff ?? null;
+    current.savedState = null;
+    current.hasDraft = true;
+    current.recovery = draft;
+    current.history = core.editHistory({ text: draft.text, cursor: null });
+    restoreDraft();
+    refreshDraftPicker();
+  }
   function close(applied = false) {
     if (!state) return;
     save();
@@ -623,6 +695,7 @@
       say('Часть файлов пропущена. Допустимо до 10 МБ на изображение и до 30 МБ на черновик.', true);
     } else if (row.length) say('Изображения добавлены в черновик.');
     update();
+    if (row.length) void uploadFiles();
   }
 
   function closeUrl() {
@@ -906,58 +979,120 @@
     formatSelection('color', color);
   }
 
-  async function uploadFiles() {
-    const current = state;
-    if (current.uploading) return;
-    const folderId = current.settings.diskFolderId;
-    if (!settings.validFolder(folderId)) { showSettings(); return; }
-    const sameSession = () => current.account && composer.account(window) === current.account &&
-      current.native.isConnected && composer.context(window, current.native) === current.key;
-    if (!sameSession()) {
-      say('Для загрузки на Диск нужна активная сессия портала.', true);
-      return;
+  function uploadState(owner, id) {
+    return state?.ready && state.storageKey === owner.storageKey && state.account === owner.account && state.files.has(id) ? state : null;
+  }
+
+  function saveFileResult(owner, id, local, changes) {
+    Object.assign(local, changes);
+    const active = uploadState(owner, id);
+    if (active) {
+      Object.assign(active.files.get(id), changes);
+      return save();
     }
-    const pending = usedFiles(value()).filter(id => !current.files.get(id).view && !current.files.get(id).diskId);
-    current.uploading = true;
-    upload.disabled = true;
-    let count = 0;
+    const patch = draft => {
+      const saved = draft.files?.find(([fileId]) => fileId === id);
+      if (!saved) return undefined;
+      Object.assign(saved[1], changes);
+      return draft;
+    };
+    const cached = memory.get(owner.storageKey);
+    if (cached) patch(cached);
+    return composer.changeDraft(owner.storageKey, patch).catch(() => {});
+  }
+
+  async function uploadFiles(retry = false) {
+    const current = state;
+    if (!current?.ready || !current.account || composer.account(window) !== current.account || !current.native.isConnected ||
+      composer.context(window, current.native) !== current.key || location.href !== current.location) return;
+    const folderId = current.settings.diskFolderId;
+    const ids = usedFiles(value());
+    if (ids.some(id => uploadJobs.has(id))) return;
+    if (retry) {
+      for (const id of ids) {
+        const local = current.files.get(id);
+        local.error = '';
+        local.uncertain = false;
+      }
+    }
+    const id = ids.find(id => {
+      const local = current.files.get(id);
+      return !local.view && !local.error && !local.uncertain && (local.diskId || settings.validFolder(folderId));
+    });
+    if (!id) return;
+    const owner = { storageKey: current.storageKey, account: current.account };
+    const local = current.files.get(id);
+    const fetch = window.fetch.bind(window);
+    uploadJobs.set(id, owner);
+    refreshRows();
+    update();
+    say(local.diskId ? 'Получаем ссылку изображения с Диска…' : 'Загружаем изображение на Диск…');
     let failure;
     try {
-      for (const id of pending) {
-        if (state !== current || !sameSession()) throw Error('Сессия или чат изменились. Проверьте уже загруженные файлы.');
-        say(`Диск загружает изображение ${count + 1} из ${pending.length}…`);
-        const local = current.files.get(id);
-        local.uploading = true;
-        local.error = '';
-        refreshRows();
-        try {
-          const result = await disk.upload(local.file, folderId, {
-            origin, call: (method, params) => disk.sessionRest(window, method, params), fetch: window.fetch.bind(window)
-          });
-          local.diskId = result.id;
-          local.view = result.url;
-        } catch (error) {
-          local.error = error.message;
-          throw error;
-        } finally {
-          local.uploading = false;
-          if (state === current) refreshRows();
-        }
-        count++;
-        if (state === current) {
+      if (!local.diskId) {
+        const result = await disk.upload(local.file, folderId, {
+          origin, call: (method, params) => disk.sessionRest(window, method, params), fetch,
+          async beforePost() {
+            if (composer.account(window) !== owner.account) throw Error('Аккаунт изменился до загрузки.');
+            await saveFileResult(owner, id, local, { uncertain: true });
+            if (composer.account(window) !== owner.account) throw Error('Аккаунт изменился до загрузки.');
+          }
+        });
+        await saveFileResult(owner, id, local, { diskId: result.id, view: result.url, uncertain: false });
+      }
+      if (!local.view) {
+        const view = await disk.resolveView(local.diskId, local.file.name, origin, fetch);
+        if (!view) throw Error(`Файл №${local.diskId} на Диске. Портал пока не вернул изображение по внутренней ссылке.`);
+        await saveFileResult(owner, id, local, { view, error: '' });
+      }
+    } catch (error) {
+      failure = error.message;
+      await saveFileResult(owner, id, local, { error: failure, uncertain: error.uncertain === true });
+    } finally {
+      uploadJobs.delete(id);
+      const active = uploadState(owner, id);
+      if (active) {
+        if (!failure && active.editMode === 'source') {
+          const next = core.serializeMedia(source.value, knownAttachments(), origin, active.known);
+          if (next !== source.value) source.value = next;
           save();
         }
-      }
-    } catch (error) { failure = error.message; }
-    finally {
-      current.uploading = false;
-      if (state === current) {
+        refreshRows();
         update();
-        if (count) delivery.hidden = true;
-        const needsLink = pending.some(id => current.files.get(id).diskId && !current.files.get(id).view);
-        say(failure ?? (needsLink ? 'Диск вернул ID. Укажите ссылку для просмотра у изображения.' : `Загружено изображений: ${count}.`), Boolean(failure));
+        if (failure) say(failure, true);
+        else {
+          delivery.hidden = true;
+          say('Ссылка Диска добавлена в сообщение.');
+        }
       }
+      void uploadFiles();
     }
+  }
+
+  function trackHandoff(current, text) {
+    if (!current.key || !text.trim()) return;
+    const id = crypto.randomUUID();
+    current.handoffId = id;
+    const key = current.storageKey;
+    sendWatchers.get(key)?.();
+    sendWatchers.delete(key);
+    const stop = composer.watchSend(window, { key: current.key, account: current.account, text, notBefore: Date.now() - 5000 }, async () => {
+      sendWatchers.delete(key);
+      if (state?.storageKey === key && (state.handoffId !== id || invalidateHandoff(state, value()) !== text)) return;
+      await current.pendingSave;
+      const stored = memory.get(key);
+      if (stored?.handoffId === id) memory.delete(key);
+      const cleared = await composer.changeDraft(key, draft => draft.handoffId === id ? null : undefined).catch(() => false);
+      if (cleared && state?.storageKey === key && state.handoffId === id && invalidateHandoff(state, value()) === text) {
+        state.acknowledged = text;
+        state.handoffId = null;
+        state.handoff = null;
+        state.hasDraft = false;
+        state.unbound.delete(key);
+        refreshDraftPicker();
+      }
+    });
+    if (stop) sendWatchers.set(key, stop);
   }
 
   function notice(text) {
@@ -987,7 +1122,11 @@
 
   async function transfer(copy, confirm = false, attach = false) {
     const current = state;
-    if (current.transferring || current.uploading) return;
+    if (current.transferring) return;
+    if (!copy && usedFiles(value()).some(id => uploadJobs.has(id))) {
+      say('Диск ещё готовит ссылки. Можно закрыть редактор и вернуться к черновику.');
+      return;
+    }
     let primaryNotice = 'Черновик перенесён. Отправьте его штатной кнопкой Битрикс24.';
     try {
       const pending = usedFiles(value()).map(id => current.files.get(id)).filter(local => !local.view);
@@ -1028,6 +1167,7 @@
         try { composer.handoff(window, current.native, current.key, current.base, text, confirm); }
         catch (error) { dialog.showModal(); throw error; }
         current.handoff = text;
+        if (!pending.length) trackHandoff(current, text);
         close(true);
         notice(primaryNotice);
       }
@@ -1061,7 +1201,7 @@
         break;
       }
       case 'close':
-        if (state.uploading || state.transferring) say('Дождитесь завершения операции.');
+        if (state.transferring) say('Дождитесь переноса текста.');
         else close();
         break;
       case 'visual': case 'source': case 'preview': mode(action); break;
@@ -1072,7 +1212,13 @@
       case 'append-row': showUrl('media', null, rowLine(control.closest('[data-images]'))); break;
       case 'url-cancel': closeUrl(); restoreSelection(); break;
       case 'files': files.click(); break;
-      case 'upload': void uploadFiles(); break;
+      case 'upload': {
+        const uncertain = usedFiles(value()).some(id => state.files.get(id).uncertain && !uploadJobs.has(id));
+        if (!uncertain || window.confirm('Диск не подтвердил прошлую загрузку. Проверьте папку, чтобы не создать дубликат. Повторить?')) {
+          void uploadFiles(true);
+        }
+        break;
+      }
       case 'apply': void transfer(false); break;
       case 'copy': void transfer(true); break;
       case 'confirm-text': void transfer(state.delivery === 'copy', true); break;
@@ -1140,7 +1286,7 @@
   }
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
-    if (state.uploading || state.transferring) say('Дождитесь завершения операции.');
+    if (state.transferring) say('Дождитесь переноса текста.');
     else close();
   });
   styleMenu.addEventListener('keydown', event => {
@@ -1170,6 +1316,7 @@
     closeSettings();
     say(id ? `Папка №${id} сохранена для этого аккаунта.` : 'Настройка папки очищена.');
     update();
+    if (id) void uploadFiles();
   });
   accent.addEventListener('change', () => {
     if (accent.value) preset(...accent.value.split(':'));
@@ -1195,6 +1342,7 @@
     document.execCommand(command);
   });
   source.addEventListener('input', record);
+  draftPicker.addEventListener('change', () => { void pickDraft(draftPicker.value); });
   source.addEventListener('paste', event => {
     const text = event.clipboardData?.getData('text/plain');
     if (!text) return;
@@ -1225,6 +1373,7 @@
     try { state.settings = settings.read(localStorage, state.account) ?? { diskFolderId: '' }; }
     catch { return; }
     update();
+    void uploadFiles();
   });
   function showImageError(event) {
     if (!event.target.matches?.('img')) return;
