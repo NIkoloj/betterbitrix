@@ -104,6 +104,7 @@
     const link = document.createElement('a');
     link.href = file;
     link.target = '_blank';
+    link.download = 'original.png';
     link.append(photo);
     body.append(link);
     document.querySelector('section').append(body);
@@ -112,7 +113,8 @@
     const opened = [];
     function openByNode(node) {
       check((node === link || node === photo) && node.dataset.viewer === '' && node.dataset.viewerType === 'image' &&
-        node.dataset.viewerResized === '', 'native viewer receives the original message element');
+        !node.hasAttribute('data-viewer-resized') && !node.hasAttribute('href') &&
+        !node.hasAttribute('target') && !node.hasAttribute('download'), 'native viewer receives the same markup as the working portal test');
       opened.push({ ...node.dataset });
     }
     BX.UI = { Viewer: { Instance: { openByNode } } };
@@ -125,7 +127,10 @@
         native = !event.defaultPrevented;
         event.preventDefault();
       }
-      window.addEventListener('click', stopNavigation, { once: true });
+      function observeAfterViewer(event) {
+        if (event === click) window.addEventListener('click', stopNavigation, { once: true });
+      }
+      window.addEventListener('click', observeAfterViewer, { capture: true, once: true });
       target.dispatchEvent(click);
       window.removeEventListener('click', stopNavigation);
       return native;
@@ -133,10 +138,11 @@
 
     check(!keptNative(photo) && opened[0]?.src === file && opened[0]?.title === 'Screenshot 2026-12-02 163135 (1).png',
       'an inline Disk image opens with the exact message URL');
-    check(link.href === file && link.target === '_blank' && !document.querySelector('[data-viewer]'),
-      'opening the viewer preserves the original message link and removes the temporary markup');
+    check(link.href === file && link.target === '_blank' && link.download === 'original.png',
+      'opening the viewer preserves the original navigation attributes after the click');
     check(!keptNative(link, { detail: 0 }) && opened.length === 2, 'keyboard activation opens the inline image');
-    check(keptNative(photo, { ctrlKey: true }) && keptNative(photo, { button: 1 }) && opened.length === 2,
+    check(keptNative(photo, { ctrlKey: true }) && keptNative(photo, { button: 1 }) && opened.length === 2 &&
+      !link.hasAttribute('data-viewer'),
       'modified and middle clicks keep normal navigation');
 
     link.dataset.viewer = '';
@@ -155,27 +161,44 @@
 
     BX.UI.Viewer.Instance.openByNode = () => { throw Error('Fixture viewer unavailable'); };
     check(keptNative(photo), 'a viewer error preserves the default action');
-    await waitFor(() => !link.hasAttribute('data-viewer'), 'remove markup after a viewer error');
-    delete BX.UI;
+    check(!link.hasAttribute('data-viewer'), 'a viewer error removes temporary markup before the default action');
 
     const overlay = document.createElement('span');
     link.append(overlay);
-    let delegated;
+    let delegated = '';
+    const viewerDialog = document.createElement('dialog');
+    const previewImage = document.createElement('img');
+    viewerDialog.append(previewImage);
+    document.body.append(viewerDialog);
     function nativeClick(event) {
       const item = event.target.closest('[data-viewer]');
       if (!item) return;
-      delegated = item.dataset.src;
+      check(item === link && !item.hasAttribute('data-viewer-resized') && !item.hasAttribute('href') &&
+        !item.hasAttribute('target') && !item.hasAttribute('download'), 'the native click sees the tested image markup');
       event.preventDefault();
+      event.stopPropagation();
+      setTimeout(() => {
+        delegated = item.dataset.src;
+        if (delegated) {
+          previewImage.src = delegated;
+          viewerDialog.showModal();
+        }
+      }, 20);
     }
+    BX.UI.Viewer.Instance.openByNode = openByNode;
     document.addEventListener('click', nativeClick);
-    check(!keptNative(overlay) && delegated === file && opened.length === 2,
-      'a click on the image overlay reaches the delegated Bitrix viewer without openByNode');
+    check(!keptNative(overlay) && opened.length === 2, 'the delegated Bitrix viewer handles the click before openByNode');
+    await waitFor(() => viewerDialog.open && previewImage.naturalWidth, 'the delegated viewer loads the actual image');
+    check(delegated === file && link.href === file && link.target === '_blank',
+      'the viewer reads the image URL after the click and the original link is restored');
+    viewerDialog.close();
+    viewerDialog.remove();
     document.removeEventListener('click', nativeClick);
     overlay.remove();
-    await waitFor(() => !link.hasAttribute('data-viewer'), 'remove markup after delegated handling');
+    delete BX.UI;
     check(keptNative(photo) && opened.length === 2 && link.href === file && link.target === '_blank',
       'without a viewer the original link stays active');
-    await waitFor(() => !link.hasAttribute('data-viewer'), 'remove markup after native navigation');
+    check(!link.hasAttribute('data-viewer'), 'unhandled clicks remove temporary viewer markup');
 
     BX.UI = { Viewer: { Instance: { openByNode } } };
     photo.src = pictureA;

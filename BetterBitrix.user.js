@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterBitrix
 // @namespace    local.bitrix-eight-hours
-// @version      2.4.7
+// @version      2.4.8
 // @description  Рабочий таймер, созвоны и визуальный редактор сообщений Bitrix.
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @supportURL   https://github.com/NIkoloj/betterbitrix/issues
@@ -1512,6 +1512,7 @@
       const origin = location.origin;
       const chatMessage = '[data-message-id], [data-im-message-id], [class*="bx-im-message-"], [class*="bx-im-elements-message"], .bx-messenger-message';
       const nativeMedia = '[data-viewer], [class*="bx-im-elements-media-gallery"], [contenteditable="true"]';
+      let releaseViewer;
 
       function imageFile(image, link) {
         const src = image.currentSrc || image.src;
@@ -1526,18 +1527,11 @@
         return !link.textContent.trim() && core.mediaLine(file.url.href, origin) ? file : null;
       }
 
-      function markViewer(item, file) {
-        const filename = file.url.searchParams.get('filename') ?? '';
-        const attributes = {
-          'data-viewer': '',
-          'data-viewer-type': 'image',
-          'data-viewer-resized': '',
-          'data-src': file.url.href,
-          'data-title': /^[^<>&"'\u0000-\u001f\u007f]{1,255}$/u.test(filename) ? filename : 'Изображение с Диска'
-        };
+      function setAttributes(item, attributes) {
         const previous = Object.entries(attributes).map(([name, value]) => {
           const old = item.getAttribute(name);
-          item.setAttribute(name, value);
+          if (value === null) item.removeAttribute(name);
+          else item.setAttribute(name, value);
           return [name, old];
         });
         return () => {
@@ -1556,7 +1550,38 @@
         } catch { return false; }
       }
 
-      document.addEventListener('click', event => {
+      function handleViewerClick(event, item, link, file) {
+        const filename = file.url.searchParams.get('filename') ?? '';
+        const restoreViewer = setAttributes(item, {
+          'data-viewer': '',
+          'data-viewer-type': 'image',
+          'data-src': file.url.href,
+          'data-title': /^[^<>&"'\u0000-\u001f\u007f]{1,255}$/u.test(filename) ? filename : 'Изображение с Диска'
+        });
+        const restoreLink = link && setAttributes(link, { href: null, target: null, download: null });
+        const timeout = setTimeout(settle, 0);
+
+        function settle() {
+          clearTimeout(timeout);
+          window.removeEventListener('click', afterNative);
+          restoreLink?.();
+          // The viewer may still read its item after the click, while it loads the image.
+          if (event.defaultPrevented) releaseViewer = restoreViewer;
+          else restoreViewer();
+        }
+
+        function afterNative(click) {
+          if (click !== event) return;
+          if (!click.defaultPrevented && openViewer(item)) click.preventDefault();
+          settle();
+        }
+
+        window.addEventListener('click', afterNative);
+      }
+
+      window.addEventListener('click', event => {
+        releaseViewer?.();
+        releaseViewer = null;
         if (!event.cancelable || event.defaultPrevented || event.button !== 0 ||
           event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         const target = event.target;
@@ -1566,18 +1591,7 @@
         if (!image || image.closest(nativeMedia)) return;
 
         const file = imageFile(image, link);
-        if (!file) return;
-
-        // The native click handler can also use this markup on portals without openByNode.
-        const item = link ?? image;
-        const restore = markViewer(item, file);
-        if (openViewer(item)) {
-          event.preventDefault();
-          event.stopPropagation();
-          restore();
-        } else {
-          setTimeout(restore, 0);
-        }
+        if (file) handleViewerClick(event, link ?? image, link, file);
       }, true);
     })();
 
