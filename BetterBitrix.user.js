@@ -2116,7 +2116,16 @@
           display: inline-flex; align-items: center; gap: 6px; margin: 3px 4px; padding: 5px 9px;
           font-weight: 600; color: #37419a; background: #f1f3ff; border-color: #d8ddfb;
         }
-        .launch span { font-size: 15px; }
+        :host([data-betterbitrix-inline]) { display: inline-flex; flex: 0 0 24px; align-self: center; }
+        button.launch-icon, button.launch-icon:not(:disabled):hover {
+          display: grid; place-items: center; width: 24px; height: 24px; padding: 0;
+          border: 0; border-radius: 4px; background: transparent; color: #bdc1c6;
+        }
+        button.launch-icon:not(:disabled):hover { color: #8f959a; }
+        .launch-icon svg {
+          width: 21px; height: 21px; fill: none; stroke: currentColor;
+          stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+        }
         dialog {
           width: min(940px, calc(100vw - 32px)); max-width: none; max-height: min(90vh, 880px);
           padding: 0; border: 1px solid #dbe1ef; border-radius: 16px; overflow: hidden;
@@ -3908,22 +3917,57 @@
         else { restoreSelection(); document.execCommand('insertText', false, text); }
       });
 
+      const launchScope = '.bx-im-textarea__container, .bx-im-chat-textarea__container';
+      const launchRow = '.bx-im-textarea__bottom';
+
+      function createLauncher(native, inline) {
+        const mount = attachShadow();
+        mount.host.dataset.betterbitrixEditor = 'launch';
+        if (inline) mount.host.dataset.betterbitrixInline = '';
+        const launch = button(inline ? '' : 'Редактор', 'launch', inline ? 'launch-icon' : 'launch',
+          'Открыть визуальный редактор сообщения');
+        launch.setAttribute('aria-haspopup', 'dialog');
+        if (inline) {
+          const ns = 'http://www.w3.org/2000/svg';
+          const svg = document.createElementNS(ns, 'svg');
+          svg.setAttribute('viewBox', '0 0 24 24');
+          svg.setAttribute('aria-hidden', 'true');
+          const path = document.createElementNS(ns, 'path');
+          path.setAttribute('d', 'M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20zm10-12.5 3 3M11 20h9');
+          svg.append(path);
+          launch.append(svg);
+        }
+        launch.addEventListener('click', event => { event.stopPropagation(); void open(native, launch); });
+        mount.shadow.append(launch);
+        return mount.host;
+      }
+
       function scan() {
         scanFrame = 0;
         const visible = new Set(composer.composers(document));
         for (const [native, mount] of mounts) {
-          if (!visible.has(native)) { mount.remove(); mounts.delete(native); }
+          if (!visible.has(native)) { mount.host.remove(); mounts.delete(native); }
         }
+
+        const claimedRows = new Set();
         for (const native of visible) {
-          if (mounts.has(native)) continue;
-          const anchor = native.closest('.bx-im-textarea__container, .bx-im-chat-textarea__container') ?? native;
-          const mount = attachShadow();
-          mount.host.dataset.betterbitrixEditor = 'launch';
-          const launch = button('Редактор', 'launch', 'launch', 'Открыть визуальный редактор сообщения');
-          launch.addEventListener('click', event => { event.stopPropagation(); void open(native, launch); });
-          mount.shadow.append(launch);
-          anchor.after(mount.host);
-          mounts.set(native, mount.host);
+          const scope = native.closest(launchScope);
+          const anchor = scope ?? native;
+          const row = (scope && [...scope.querySelectorAll(launchRow)].find(node =>
+            node.closest(launchScope) === scope && node.getClientRects().length > 0)) || null;
+          const current = mounts.get(native);
+          if (row && claimedRows.has(row)) {
+            current?.host.remove();
+            mounts.delete(native);
+            continue;
+          }
+          if (row) claimedRows.add(row);
+          if (current?.row === row && current.host.parentElement === (row ?? anchor.parentElement)) continue;
+          current?.host.remove();
+          const host = createLauncher(native, Boolean(row));
+          if (row) row.prepend(host);
+          else anchor.after(host);
+          mounts.set(native, { host, row });
         }
       }
       function scheduleScan() {

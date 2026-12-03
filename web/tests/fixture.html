@@ -6,10 +6,22 @@
   body { margin: 24px; font: 16px system-ui, sans-serif; background: #e7f0f3; }
   section { width: min(100%, 860px); margin: 30px auto; }
   textarea { width: 100%; }
+  .bx-im-textarea__bottom { display: flex; align-items: center; gap: 8px; }
 </style>
 <section data-dialog-id="chat501">
   <h1>Макет веб-чата</h1>
-  <div class="bx-im-textarea__container"><textarea class="bx-im-textarea__input"></textarea></div>
+  <div class="bx-im-textarea__container">
+    <div class="bx-im-textarea__content">
+      <div class="bx-im-textarea__top"><textarea class="bx-im-textarea__element"></textarea></div>
+      <div class="bx-im-textarea__bottom">
+        <div class="ui-icon-set --o-apps bx-im-textarea__icon" title="Панель приложений">⊞</div>
+        <div class="bx-im-textarea__icon-container">
+          <div class="ui-icon-set --o-smile bx-im-textarea__icon" title="Смайлы и GIF-картинки">☺</div>
+        </div>
+        <div class="bx-im-copilot-audio-input__container"></div>
+      </div>
+    </div>
+  </div>
   <button id="native-send">Отправить</button>
 </section>
 <pre id="result">running</pre>

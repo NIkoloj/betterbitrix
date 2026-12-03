@@ -381,6 +381,25 @@
     const bridge = await window.__betterBitrixDesktop.execute('state');
     check(bridge.uid === 72, 'the existing Portable browser runtime retains its session');
     check(document.querySelectorAll('[data-betterbitrix-editor="launch"]').length === 1, 'one installed userscript adds one editor button');
+    const getLauncher = () => document.querySelector('[data-betterbitrix-editor="launch"]');
+    const oldRow = document.querySelector('.bx-im-textarea__bottom');
+    const icon = getLauncher().shadowRoot.querySelector('button');
+    check(getLauncher().parentElement === oldRow && oldRow.firstElementChild === getLauncher() &&
+      getLauncher().nextElementSibling.matches('.bx-im-textarea__icon') && !icon.textContent &&
+      icon.querySelector('svg') && icon.getAttribute('aria-haspopup') === 'dialog' &&
+      getComputedStyle(icon).color === 'rgb(189, 193, 198)' && icon.getBoundingClientRect().width === 24,
+      'icon-only launcher is aligned at the left of the native chat controls');
+    const newRow = oldRow.cloneNode(false);
+    newRow.append(...[...oldRow.children].filter(child => child !== getLauncher()));
+    oldRow.replaceWith(newRow);
+    await waitFor(() => getLauncher()?.parentElement === newRow, 'launcher moves to the replaced chat toolbar');
+    newRow.remove();
+    await waitFor(() => getLauncher()?.shadowRoot.querySelector('button').textContent === 'Редактор',
+      'legacy launcher remains available without the toolbar');
+    native.parentElement.after(newRow);
+    await waitFor(() => getLauncher()?.parentElement === newRow, 'restore icon when chat toolbar reappears');
+    check(document.querySelectorAll('[data-betterbitrix-editor="launch"]').length === 1,
+      'replacing or restoring the toolbar does not duplicate the launcher');
     native.value = 'Штатный черновик';
     await open();
     check(canvas.textContent === native.value, 'opens existing native draft');

@@ -19,7 +19,16 @@
       display: inline-flex; align-items: center; gap: 6px; margin: 3px 4px; padding: 5px 9px;
       font-weight: 600; color: #37419a; background: #f1f3ff; border-color: #d8ddfb;
     }
-    .launch span { font-size: 15px; }
+    :host([data-betterbitrix-inline]) { display: inline-flex; flex: 0 0 24px; align-self: center; }
+    button.launch-icon, button.launch-icon:not(:disabled):hover {
+      display: grid; place-items: center; width: 24px; height: 24px; padding: 0;
+      border: 0; border-radius: 4px; background: transparent; color: #bdc1c6;
+    }
+    button.launch-icon:not(:disabled):hover { color: #8f959a; }
+    .launch-icon svg {
+      width: 21px; height: 21px; fill: none; stroke: currentColor;
+      stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+    }
     dialog {
       width: min(940px, calc(100vw - 32px)); max-width: none; max-height: min(90vh, 880px);
       padding: 0; border: 1px solid #dbe1ef; border-radius: 16px; overflow: hidden;
