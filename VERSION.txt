@@ -1,5 +1,5 @@
 BetterBitrix userscript
-Version: 2.4.11
+Version: 2.4.12
 
 Included:
 - visual chat message editor with BBCode, preview, image rows and removable drafts in the saved-draft list;
@@ -11,7 +11,7 @@ Included:
 - automatic updates through GitHub Pages and Tampermonkey metadata URLs;
 - Start / Pause / Continue / Finish workday timer;
 - timer is shown directly on the Finish button;
-- smaller movable panel with compact mode anchored to the nearer screen edge and a persistent hide-to-dot mode;
+- fixed header timer with horizontally draggable, saved placement and a persistent hide-to-dot mode;
 - the timer setup confirmation dismisses automatically and the editor keeps formatting controls visible with an undoable clear action;
 - icon-only quick action records eight hours without starting the timer;
 - timer and quick action share the same daily lock;
