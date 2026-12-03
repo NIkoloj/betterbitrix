@@ -259,27 +259,51 @@
     const panel = timer.querySelector('#panel');
     const hideTimer = timer.querySelector('#hideTimer');
     const restoreTimer = timer.querySelector('#restoreTimer');
-    const compactTimer = timer.querySelector('#collapse');
     const timerPrefix = 'b24-eight-hours-v1:';
     const layout = () => JSON.parse(localStorage.getItem(timerPrefix + 'layout'));
-    await new Promise(resolve => requestAnimationFrame(resolve));
-    const top = timerHost.getBoundingClientRect().top;
-    compactTimer.click();
-    check(panel.classList.contains('compact') && Math.abs(timerHost.getBoundingClientRect().top - top) <= 1,
-      'compact timer retains its top edge in the upper half', JSON.stringify({ top, after: timerHost.getBoundingClientRect().top, height: innerHeight, compact: panel.classList.contains('compact'), disabled: compactTimer.disabled }));
-    compactTimer.click();
-    timerHost.style.top = `${Math.max(innerHeight / 2 + 5, innerHeight - timerHost.offsetHeight - 24)}px`;
-    const bottom = timerHost.getBoundingClientRect().bottom;
-    compactTimer.click();
-    check(panel.classList.contains('compact') && Math.abs(timerHost.getBoundingClientRect().bottom - bottom) <= 1,
-      'compact timer retains its bottom edge in the lower half');
-    compactTimer.click();
-    timerHost.style.top = '42px';
+    const bar = timer.querySelector('#bar');
+    const details = timer.querySelector('#details');
+    const settings = timer.querySelector('#settingsToggle');
+    const calendar = timer.querySelector('#meetingsToggle');
+    const settingsPane = timer.querySelector('#settingsPane');
+    const barBounds = () => bar.getBoundingClientRect();
+    const base = barBounds();
+    check(base.top >= 4 && base.bottom <= 45 && base.left >= 0 && base.right <= innerWidth &&
+      Math.abs((base.left + base.right) / 2 - innerWidth / 2) <= 1 && details.hidden,
+      'timer begins as one centered header row with no panel over the content');
+    for(const button of [settings, calendar, timer.querySelector('#primary'), timer.querySelector('#quickAdd')]) {
+      const box = button.getBoundingClientRect();
+      check(box.top >= base.top && box.bottom <= base.bottom, 'header actions remain on the same row');
+    }
+    settings.click();
+    check(!settingsPane.hidden && !details.hidden && details.getBoundingClientRect().top > base.bottom &&
+      settings.getAttribute('aria-expanded') === 'true' && Math.abs(barBounds().top - base.top) <= 1,
+      'settings drop below the timer without shifting it');
+    settings.focus();
+    settings.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+    check(settingsPane.hidden && timer.activeElement === settings, 'Escape closes settings and restores focus');
+    calendar.click();
+    check(!timer.querySelector('#meetingsPane').hidden && settingsPane.hidden, 'calendar uses the same flyout');
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+    check(timer.querySelector('#meetingsPane').hidden && details.hidden, 'outside click closes the flyout');
+    await waitFor(() => timer.querySelector('#meetingsStatus').textContent !== 'Загружаю календарь…', 'calendar mock completes');
+    for(let i=requests.length-1;i>=0;i--) if(requests[i].method.startsWith('calendar.')) requests.splice(i,1);
+    const spacer = document.createElement('div');
+    spacer.style.cssText = 'height:160vh;pointer-events:none';
+    document.body.append(spacer);
+    window.scrollTo(0, 120);
+    check(window.scrollY > 0 && Math.abs(barBounds().top - base.top) <= 1, 'header row remains fixed while scrolling');
+    window.scrollTo(0, 0);
+    spacer.remove();
     const timerKey = timerPrefix + '72:workTimer';
     const savedTimer = JSON.stringify({ status: 'running', task: { id: 21, title: 'Fixture' }, startedAt: Date.now() });
     localStorage.setItem(timerKey, savedTimer);
+    await waitFor(() => /^\d{2}:\d{2}:\d{2}$/.test(timer.querySelector('#primaryText').textContent) &&
+      !timer.querySelector('#pause').hidden, 'running timer and pause are visible in the header');
+    check(timer.querySelector('#primary').getAttribute('aria-label') === 'Завершить рабочий день' &&
+      barBounds().bottom <= 45, 'elapsed time remains in the single row');
     hideTimer.click();
-    check(panel.hidden && !restoreTimer.hidden && timerHost.offsetWidth <= 24 && layout().hidden &&
+    check(panel.hidden && !restoreTimer.hidden && timerHost.offsetWidth <= 28 && layout().hidden &&
       localStorage.getItem(timerKey) === savedTimer && timer.activeElement === restoreTimer,
       'hiding leaves one tiny restore target and preserves a running timer');
     restoreTimer.click();

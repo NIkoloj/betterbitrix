@@ -790,33 +790,53 @@
     const clock=formatClock(timerElapsedMs(state));
     const blocked=busy || !uid || !!unresolved || !!active || isSubmitting || !profile || !task || today?.status==='done';
     ui.primary.disabled=busy || !uid || !!unresolved || !!active || isSubmitting || (!state && (!profile || !task || today?.status==='done'));
-    if(state && (busy || stateStatus==='submitting')) ui.primary.textContent=`Сохраняю… · ${clock}`;
-    else ui.primary.textContent=state ? `■  Завершить · ${clock}` : today?.status==='done' ? '✓ Рабочий день завершён' : '▷  Начать рабочий день';
+    const saving=state && (busy || stateStatus==='submitting');
+    const done=!state && today?.status==='done';
+    const action=saving ? 'Сохраняю время' : state ? 'Завершить рабочий день' : done ? 'Рабочий день завершён' : 'Начать рабочий день';
+    const primaryIcon=saving ? '…' : state ? '■' : done ? '✓' : '▶';
+    if(ui.primaryIcon.textContent!==primaryIcon) ui.primaryIcon.textContent=primaryIcon;
+    const label=state ? clock : done ? 'День завершён' : 'Начать день';
+    if(ui.primaryText.textContent!==label) ui.primaryText.textContent=label;
+    if(ui.primary.title!==action) { ui.primary.title=action;ui.primary.setAttribute('aria-label',action); }
+    ui.panel.dataset.state=stateStatus;
+    ui.panel.dataset.done=String(done);
     ui.quickAdd.disabled=blocked || !!state;
     ui.pause.hidden=!state || !['running','paused'].includes(stateStatus);
     ui.pause.disabled=busy;
-    ui.pause.textContent=isPaused ? '▷  Продолжить' : 'Ⅱ  Пауза';
+    const pauseLabel=isPaused ? 'Продолжить' : 'Пауза';
+    const pauseIcon=isPaused ? '▶' : 'Ⅱ';
+    if(ui.pause.textContent!==pauseIcon) ui.pause.textContent=pauseIcon;
+    if(ui.pause.title!==pauseLabel) { ui.pause.title=pauseLabel;ui.pause.setAttribute('aria-label',pauseLabel); }
     const workTask=state?.task || task;
     ui.taskLine.textContent=workTask ? `${state ? 'Сейчас' : 'По умолчанию'}: #${workTask.id} · ${workTask.title}` : 'Выбери задачу в настройках';
     ui.selected.textContent=task ? `По умолчанию: #${task.id} · ${task.title}` : 'Задача по умолчанию не выбрана';
-    ui.status.textContent=readLearnMessage(uid) || message || (unresolved ? 'Нужно проверить результат записи в задаче.' : active ? `Открой задачу #${arm.taskId}. В её учёте времени вручную сохрани 8 часов, 0 минут, комментарий «${MARKER}». Это уже будет сегодняшняя запись.` : !profile ? 'Первый запуск: выбери задачу и выполни настройку Bitrix.' : !task ? 'Выбери задачу по умолчанию.' : '');
-    ui.status.hidden=!ui.status.textContent;
     ui.resolve.hidden=!unresolved;
-    if((!profile || !task) && !ui.settingsPane.dataset.autoOpened) {
-      ui.settingsPane.hidden=false;
-      ui.settingsPane.dataset.autoOpened='true';
-    }
     ui.hideTimer.disabled=busy || !!unresolved || !!active || isSubmitting;
-    ui.collapse.disabled=!!unresolved;
     if(unresolved) {
       ui.setTimerHidden(false,false);
       ui.settingsPane.hidden=false;
-      if(ui.panel.classList.contains('compact')) ui.setTimerCompact(false,false);
+      ui.meetingsPane.hidden=true;
     }
-    const settingsOpen=!ui.settingsPane.hidden;
-    ui.settingsToggle.title=settingsOpen ? 'Скрыть настройки' : 'Настройки';
-    ui.settingsToggle.setAttribute('aria-label',settingsOpen ? 'Скрыть настройки' : 'Настройки');
+    const settingsOpen=!ui.settingsPane.hidden, meetingsOpen=!ui.meetingsPane.hidden;
+    const needsSetup=!profile || !task;
+    const learned=readLearnMessage(uid);
+    if(!learned) ui.dismissedLearn='';
+    const status=(learned!==ui.dismissedLearn ? learned : '') || message ||
+      (unresolved ? 'Нужно проверить результат записи в задаче.' :
+       active ? `Открой задачу #${arm.taskId}. В её учёте времени вручную сохрани 8 часов, 0 минут, комментарий «${MARKER}». Это уже будет сегодняшняя запись.` :
+       settingsOpen && needsSetup ? (profile ? 'Выбери задачу по умолчанию.' : 'Первый запуск: выбери задачу и выполни настройку Bitrix.') : '');
+    if(ui.status.textContent!==status) ui.status.textContent=status;
+    ui.statusBox.hidden=!status;
+    ui.dismissNotice.hidden=!!active || !!unresolved || !(message || (learned && learned!==ui.dismissedLearn));
+    ui.details.hidden=!status && !settingsOpen && !meetingsOpen;
+    ui.taskLine.hidden=!settingsOpen;
+    const settingsLabel=settingsOpen ? 'Скрыть настройки' : needsSetup ? 'Настроить таймер' : 'Настройки';
+    ui.settingsToggle.title=settingsLabel;
+    ui.settingsToggle.setAttribute('aria-label',settingsLabel);
+    ui.settingsToggle.setAttribute('aria-expanded',String(settingsOpen));
     ui.settingsToggle.classList.toggle('active',settingsOpen);
+    ui.settingsToggle.classList.toggle('needs-setup',needsSetup && !!uid);
+    ui.meetingsToggle.setAttribute('aria-expanded',String(meetingsOpen));
     ui.configure.disabled=busy || !uid || !!unresolved || today?.status==='done' || !!active || !!state;
     ui.cancel.hidden=!active || arm.claimed;
     ui.open.disabled=!task;
@@ -838,40 +858,51 @@
   function mount() {
     if(window.top!==window || !document.body || document.getElementById('b24-eight-hours-panel')) return;
     const host=document.createElement('div'); host.id='b24-eight-hours-panel';
-    host.style.cssText='position:fixed;left:16px;top:42px;z-index:2147483647;';
+    host.style.cssText='position:fixed;left:50%;top:9px;transform:translateX(-50%);z-index:2147483647;';
     const shadow=host.attachShadow({mode:'open'});
     shadow.innerHTML=`<style>
       :host{all:initial;font-family:Arial,sans-serif;color:#202b38}*{box-sizing:border-box}
-      .panel{width:330px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;padding:12px;background:#fff;border:1px solid #dce3ea;border-radius:12px;box-shadow:0 5px 20px #1d39581f;font-size:12px}
-      .panel.compact{width:310px;padding:9px}.panel.compact .aux{display:none!important}
-      header{display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:grab;user-select:none;touch-action:none}header:active{cursor:grabbing}
-      .title{font-size:13px;font-weight:700}.tools{display:flex;align-items:center;gap:7px}
-      .link{border:0;background:transparent;color:#1683d8;padding:4px 0;font-weight:600}.link:hover{background:transparent;color:#056bb9;text-decoration:underline}
+      .panel{position:relative;width:max-content;max-width:calc(100vw - 16px);font-size:12px}
+      .bar{height:32px;display:flex;align-items:center;gap:3px;padding:2px 3px;border:1px solid #a6caff3b;border-radius:9px;background:#102e55;color:#e8f1ff;white-space:nowrap;box-shadow:0 2px 6px #0002}
+      .actions,.tools{display:flex;align-items:center;gap:2px}
+      .tools{padding-left:4px;margin-left:2px;border-left:1px solid #a6caff32}
       button{font:inherit;cursor:pointer;border:1px solid #ccd6e0;background:#f5f7fa;color:#2c3d50;border-radius:8px;padding:7px}button:hover{background:#eaf0f5}button:disabled{opacity:.52;cursor:default}
-      .icon,.collapse{width:27px;height:27px;padding:0;display:grid;place-items:center}.collapse{font-size:17px;line-height:1}.icon svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.icon.active{color:#0876c7;background:#e4f2fb;border-color:#afd4ec}
-      .timer-dot{width:24px;height:24px;padding:0;display:grid;place-items:center;border:0;border-radius:50%;background:transparent}
-      .timer-dot::before{content:'';width:9px;height:9px;border-radius:50%;background:#1683d8;box-shadow:0 0 0 1px #fff}
-      .timer-dot:hover,.timer-dot:focus-visible{background:#e4f2fb;outline:2px solid #1683d8;outline-offset:1px}
-      .actions{display:flex;gap:7px;align-items:stretch}.primary{flex:1;min-width:0;padding:11px;margin-top:10px;background:#0d83dd;color:#fff;border:0;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}.primary:hover{background:#0874c4}.primary:disabled{background:#7196b2;opacity:.78}
-      .quick{flex:0 0 42px;margin-top:10px;padding:8px;background:#eef7fd;color:#0876c7;border-color:#b8d9ef}.quick:hover{background:#dceffa}.quick svg{display:block;width:22px;height:22px;margin:auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-      .pause{width:100%;margin-top:7px;background:#fff;font-weight:600}
-      .taskline{font-size:11px;color:#6a7786;line-height:1.4;margin-top:9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-      .status{line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px;padding:9px 10px;background:#fff8e7;border-radius:8px;color:#684f18}
+      button:focus-visible{outline:2px solid #73c9ff;outline-offset:2px}
+      .bar button{height:26px;border:0;border-radius:6px;padding:0 7px;background:transparent;color:inherit;font-weight:600;white-space:nowrap}
+      .bar button:not(:disabled):hover,.bar button.active{background:#315784;color:#fff}
+      .bar .icon{width:28px;padding:0;display:grid;place-items:center;position:relative}
+      .icon svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+      .bar .primary{display:flex;align-items:center;justify-content:center;gap:6px;min-width:106px;background:#244d7a;color:#ecf5ff;font-size:12px;font-variant-numeric:tabular-nums}
+      .bar .primary:disabled{opacity:1;color:#9eb4ce;background:transparent}
+      #primaryIcon{font-size:9px}
+      [data-state="running"] #primaryIcon{color:#8ce4bb}
+      [data-state="paused"] #primaryIcon,[data-state="pending"] #primaryIcon{color:#ffcb86}
+      [data-done="true"] #primaryIcon{color:#8ce4bb}
+      .bar .pause{width:27px;padding:0;font-size:14px}
+      .needs-setup::after{content:'';position:absolute;top:4px;right:4px;width:5px;height:5px;background:#ffca7b;border-radius:50%}
+      .timer-dot{width:28px;height:32px;padding:0;display:grid;place-items:center;border:0;border-radius:7px;background:transparent}
+      .timer-dot::before{content:'';width:8px;height:8px;border-radius:50%;background:#76c5ff;box-shadow:0 0 0 1px #12345f}
+      .timer-dot:hover,.timer-dot:focus-visible{background:#244d7a;outline:2px solid #73c9ff}
+      .details{position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);width:min(360px,calc(100vw - 16px));max-height:calc(100vh - 60px);overflow:auto;overscroll-behavior:contain;padding:10px 12px;border:1px solid #dce5ef;border-radius:11px;background:#fff;box-shadow:0 8px 26px #102e5538}
+      .taskline{font-size:11px;color:#4f6279;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .status-box{display:flex;align-items:flex-start;gap:6px;margin:4px 0;padding:7px 8px;background:#fff8e7;border-radius:7px;color:#684f18}
+      .status{flex:1;min-width:0;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+      #dismissNotice{flex:0 0 auto;padding:0 4px;line-height:16px;border:0;background:transparent;color:inherit}
+      @media(max-width:480px){.bar .primary{min-width:27px;padding:0 5px}.bar .icon{width:25px}.panel[data-state="idle"] #primaryText{display:none}.bar{gap:1px}.tools{margin-left:1px;padding-left:2px}}
       .meetings{min-width:0;margin-top:9px;padding:9px;background:#f7f9fb;border:1px solid #e1e7ed;border-radius:9px}.meetings-head{display:flex;align-items:center;justify-content:space-between;font-weight:700}.meetings-head button{padding:3px 7px}.meetings-status{font-size:11px;line-height:1.4;color:#687789;margin-top:7px;overflow-wrap:anywhere}.meetings-list{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin-top:7px;min-width:0}.meeting-item{display:block;width:100%;min-width:0;max-width:100%;overflow:hidden;text-align:left;background:#fff;padding:8px}.meeting-top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 8px;color:#617184;font-size:11px}.meeting-time{font-variant-numeric:tabular-nums;font-weight:700;color:#26394c}.meeting-provider{color:#0876c7}.meeting-name{display:block;min-width:0;margin-top:3px;white-space:normal;overflow-wrap:anywhere;font-weight:600}
       .settings{border-top:1px solid #e4e9ef;margin-top:12px;padding-top:5px}.chosen{line-height:1.4;overflow-wrap:anywhere;color:#42546a;margin:7px 0}
       input,select{font:inherit;width:100%;padding:9px;border:1px solid #cbd4df;border-radius:7px;margin-top:7px;background:#fff;color:#19202b}select{max-width:100%}.field-label{display:block;margin-top:10px;font-weight:700;color:#42546a}
       .checkbox-label{display:flex;align-items:center;gap:7px;margin-top:10px;color:#42546a;line-height:1.4}.checkbox-label input{width:auto;margin:0}.meeting-item:disabled{opacity:.65;background:#f5f7fa}.meeting-item:disabled .meeting-provider{color:#687789}
       .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.hint{font-size:11px;line-height:1.45;color:#718091;margin-top:8px}.resolve{padding:8px 0 2px}[hidden]{display:none!important}
     </style><section class="panel" id="panel" aria-label="Таймер рабочего дня Bitrix">
-      <header id="dragHandle" title="Перетащи панель в удобное место">
-        <span class="title">BetterBitrix</span>
-        <span class="tools"><button class="icon" id="meetingsToggle" title="Созвоны сегодня" aria-label="Созвоны сегодня"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M7 3v4M17 3v4M3 10h18M7 14h3M14 14h3M7 18h3"></path></svg></button><button class="icon" id="daily" title="Открыть дейлик" aria-label="Открыть дейлик"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"></rect><path d="m16 10 5-3v10l-5-3z"></path></svg></button><button class="icon" id="settingsToggle" title="Настройки" aria-label="Настройки"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5v.2a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1A2 2 0 1 1 4.3 17l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3 1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.8-.3l.1-.1A2 2 0 1 1 19.7 7l-.1.1a1.7 1.7 0 0 0-.3 1.8 1.7 1.7 0 0 0 1.5 1h.2a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1.1z"></path></svg></button><button type="button" class="icon" id="hideTimer" title="Скрыть таймер в точку" aria-label="Скрыть таймер в точку"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 10.7a2 2 0 0 0 2.7 2.7M8 5.7a10 10 0 0 1 4-.7c5.5 0 9 7 9 7a15 15 0 0 1-2.8 3.8M6.2 6.2A17 17 0 0 0 3 12s3.5 7 9 7a9 9 0 0 0 4.2-1.1"></path></svg></button><button type="button" class="collapse" id="collapse" title="Свернуть панель" aria-label="Свернуть панель">−</button></span>
+      <header class="bar" id="bar" aria-label="BetterBitrix">
+        <span class="actions"><button type="button" class="primary" id="primary" aria-label="Начать рабочий день"><span id="primaryIcon" aria-hidden="true">▶</span><span id="primaryText" aria-hidden="true">Начать день</span></button><button type="button" class="pause" id="pause" aria-label="Пауза" hidden>Ⅱ</button></span>
+        <span class="tools"><button class="icon" id="meetingsToggle" title="Созвоны сегодня" aria-label="Созвоны сегодня"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M7 3v4M17 3v4M3 10h18M7 14h3M14 14h3M7 18h3"></path></svg></button><button class="icon" id="daily" title="Открыть дейлик" aria-label="Открыть дейлик"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"></rect><path d="m16 10 5-3v10l-5-3z"></path></svg></button><button class="icon" id="settingsToggle" title="Настройки" aria-label="Настройки"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5v.2a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1A2 2 0 1 1 4.3 17l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3 1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.8-.3l.1-.1A2 2 0 1 1 19.7 7l-.1.1a1.7 1.7 0 0 0-.3 1.8 1.7 1.7 0 0 0 1.5 1h.2a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1.1z"></path></svg></button><button type="button" class="icon" id="hideTimer" title="Скрыть таймер в точку" aria-label="Скрыть таймер в точку"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 10.7a2 2 0 0 0 2.7 2.7M8 5.7a10 10 0 0 1 4-.7c5.5 0 9 7 9 7a15 15 0 0 1-2.8 3.8M6.2 6.2A17 17 0 0 0 3 12s3.5 7 9 7a9 9 0 0 0 4.2-1.1"></path></svg></button><button type="button" class="icon" id="quickAdd" title="Записать 8 часов сразу" aria-label="Записать 8 часов сразу"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="12" r="7"></circle><path d="M10 8v4l2.5 1.5M17 5v6M14 8h6"></path></svg></button></span>
       </header>
+      <div class="details" id="details" hidden>
+      <div class="taskline" id="taskLine" hidden></div>
+      <div class="status-box" id="statusBox" hidden><div class="status" id="status" role="status" aria-live="polite"></div><button type="button" id="dismissNotice" aria-label="Закрыть подсказку">×</button></div>
       <div class="meetings aux" id="meetingsPane" hidden><div class="meetings-head"><span>Созвоны сегодня</span><button id="refreshMeetings" title="Обновить календарь">↻</button></div><div class="meetings-status" id="meetingsStatus"></div><div class="meetings-list" id="meetingsList"></div></div>
-      <div class="actions"><button class="primary" id="primary">▷  Начать рабочий день</button><button class="quick" id="quickAdd" title="Записать 8 часов сразу" aria-label="Записать 8 часов сразу"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="12" r="7"></circle><path d="M10 8v4l2.5 1.5M17 5v6M14 8h6"></path></svg></button></div>
-      <button class="pause" id="pause" hidden>Ⅱ  Пауза</button>
-      <div class="taskline aux" id="taskLine"></div>
-      <div class="status aux" id="status" role="status" aria-live="polite" hidden></div>
       <div class="settings aux" id="settingsPane" hidden>
         <div class="resolve" id="resolve" hidden><div class="hint">Сначала проверь журнал времени в задаче.</div><div class="row"><button id="exists">Проверил: записано</button><button id="absent">Проверил: записи нет</button></div></div>
         <div class="chosen" id="selected"></div>
@@ -884,10 +915,10 @@
         <div class="hint" id="zoneHint"></div>
         <label class="checkbox-label"><input id="showAllMeetings" type="checkbox">Показывать все сегодняшние звонки</label><div class="hint">Показывает все события календаря на сегодня. События без ссылки Zoom или Teams нельзя открыть.</div>
         <label class="field-label" for="dailyUrl">Ссылка на дейлик</label><input id="dailyUrl" type="url" inputmode="url" placeholder="https://…zoom.us/j/…" aria-label="Ссылка на дейлик Zoom или Teams"><div class="hint">Сохраняется только в этом браузере. После вставки нажми Enter или кликни вне поля.</div>
-        <div class="row"><button id="configure">Настроить Bitrix</button><button id="cancel" hidden>Отменить настройку</button><button id="resetPosition">Сбросить позицию</button></div>
+        <div class="row"><button id="configure">Настроить Bitrix</button><button id="cancel" hidden>Отменить настройку</button></div>
         <div class="hint">Если старая настройка сохранилась, заново настраивать ничего не нужно. Иначе один раз сохрани через штатную форму 8 часов с комментарием «${MARKER}» — скрипт запомнит формат записи.</div>
       </div>
-    </section><button type="button" class="timer-dot" id="restoreTimer" title="Показать таймер" aria-label="Показать таймер" hidden></button>`;
+    </div></section><button type="button" class="timer-dot" id="restoreTimer" title="Показать таймер" aria-label="Показать таймер" hidden></button>`;
     document.body.appendChild(host);
     ui=Object.fromEntries([...shadow.querySelectorAll('[id]')].map(el=>[el.id,el]));
     ui.timeZone.options[0].textContent=`Автоматически — ${browserTimeZone()}`;
@@ -895,63 +926,36 @@
       const existing=new Set([...ui.timeZone.options].map(option=>option.value));
       for(const zone of Intl.supportedValuesOf('timeZone')) if(!existing.has(zone)) ui.timeZone.add(new Option(zone,zone));
     }
-    const clampPosition=(left,top)=>({
-      left:Math.max(8,Math.min(left,window.innerWidth-host.offsetWidth-8)),
-      top:Math.max(8,Math.min(top,window.innerHeight-Math.min(host.offsetHeight,80)-8))
-    });
-    const place=(left,top,save=false)=>{
-      const position=clampPosition(left,top);
-      host.style.left=`${position.left}px`; host.style.top=`${position.top}px`;
-      host.style.right='auto';
-      if(save) write('layout',{...(read('layout') || {}),...position});
-    };
-    const layout=read('layout') || {};
-    requestAnimationFrame(()=>place(Number.isFinite(layout.left) ? layout.left : 16,Number.isFinite(layout.top) ? layout.top : 42));
-    let drag=null;
-    ui.dragHandle.onpointerdown=event=>{
-      if(event.button!==0 || event.target.closest('button')) return;
-      const box=host.getBoundingClientRect();
-      drag={dx:event.clientX-box.left,dy:event.clientY-box.top};
-      ui.dragHandle.setPointerCapture(event.pointerId);
-      event.preventDefault();
-    };
-    ui.dragHandle.onpointermove=event=>{if(drag) place(event.clientX-drag.dx,event.clientY-drag.dy);};
-    const finishDrag=event=>{
-      if(!drag) return;
-      drag=null;
-      try { ui.dragHandle.releasePointerCapture(event.pointerId); } catch { /* pointer already released */ }
-      const box=host.getBoundingClientRect(); place(box.left,box.top,true);
-    };
-    ui.dragHandle.onpointerup=finishDrag; ui.dragHandle.onpointercancel=finishDrag;
-    const setCompact=(compact,save=true)=>{
-      const box=host.getBoundingClientRect();
-      const anchorBottom=box.top>window.innerHeight/2;
-      ui.panel.classList.toggle('compact',compact);
-      if(compact) { ui.settingsPane.hidden=true;ui.meetingsPane.hidden=true; }
-      ui.collapse.textContent=compact ? '+' : '−';
-      ui.collapse.title=compact ? 'Развернуть панель' : 'Свернуть панель';
-      ui.collapse.setAttribute('aria-label',ui.collapse.title);
-      const top=anchorBottom ? Math.min(box.bottom,window.innerHeight-8)-host.offsetHeight : box.top;
-      place(box.left,top);
-      if(save) write('layout',{...(read('layout') || {}),...clampPosition(box.left,top),compact});
-    };
     const setTimerHidden=(hidden,save=true)=>{
       if(ui.panel.hidden===hidden) return;
-      const box=host.getBoundingClientRect();
       ui.panel.hidden=hidden;
       ui.restoreTimer.hidden=!hidden;
-      place(box.left,box.top);
       if(save) write('layout',{...(read('layout') || {}),hidden});
     };
-    ui.setTimerCompact=setCompact;
     ui.setTimerHidden=setTimerHidden;
     ui.hideTimer.onclick=()=>{setTimerHidden(true);ui.restoreTimer.focus({preventScroll:true});};
     ui.restoreTimer.onclick=()=>{setTimerHidden(false);ui.hideTimer.focus({preventScroll:true});};
+    ui.dismissNotice.onclick=()=>{message='';ui.dismissedLearn=readLearnMessage(identity());refresh();};
+    const closeMenus=(restoreFocus=false)=>{
+      const last=!ui.settingsPane.hidden ? ui.settingsToggle : !ui.meetingsPane.hidden ? ui.meetingsToggle : null;
+      if(!last || pending(identity())) return;
+      ui.settingsPane.hidden=true;ui.meetingsPane.hidden=true;
+      refresh();
+      if(restoreFocus) last.focus({preventScroll:true});
+    };
+    document.addEventListener('pointerdown',event=>{if(!event.composedPath().includes(host)) closeMenus();},true);
+    shadow.addEventListener('keydown',event=>{
+      if(event.key!=='Escape' || event.defaultPrevented) return;
+      if(!ui.settingsPane.hidden || !ui.meetingsPane.hidden) {
+        closeMenus(true);
+        event.stopPropagation();
+      }
+    });
     ui.primary.onclick=()=>timerState() ? finishWorkDay() : startWorkDay();
     ui.quickAdd.onclick=()=>addDay(28800);
     ui.pause.onclick=togglePause;
     ui.meetingsToggle.onclick=()=>{
-      if(ui.panel.classList.contains('compact')) setCompact(false);
+      if(pending(identity())) return;
       ui.meetingsPane.hidden=!ui.meetingsPane.hidden;
       if(!ui.meetingsPane.hidden) { ui.settingsPane.hidden=true;void loadMeetings(); }
       refresh();
@@ -960,17 +964,15 @@
     ui.daily.onclick=()=>{
       const uid=identity(), url=uid && safeCallUrl(read(keyFor('dailyUrl',uid)) || '');
       if(url) return void window.open(url,'_blank','noopener');
-      if(ui.panel.classList.contains('compact')) setCompact(false);
       ui.meetingsPane.hidden=true;ui.settingsPane.hidden=false;refresh();ui.dailyUrl.focus();
       note('Вставь ссылку Zoom или Teams для дейлика.');
     };
     ui.settingsToggle.onclick=()=>{
-      if(ui.panel.classList.contains('compact')) { setCompact(false); ui.settingsPane.hidden=false; }
-      else ui.settingsPane.hidden=!ui.settingsPane.hidden;
+      if(pending(identity())) return;
+      ui.settingsPane.hidden=!ui.settingsPane.hidden;
       if(!ui.settingsPane.hidden) ui.meetingsPane.hidden=true;
       refresh();
     };
-    ui.collapse.onclick=()=>setCompact(!ui.panel.classList.contains('compact'));
     ui.configure.onclick=()=>armLearning().catch(error=>note(error.message));
     ui.cancel.onclick=()=>{const arm=read('arm');if(arm?.userId===identity() && !arm.claimed){remove('arm');note('Настройка отменена.');}};
     ui.collect.onclick=()=>{discover();note(`В списке ${taskCache.length} задач из открытых страниц. Выбор сохраняется автоматически.`);};
@@ -1002,11 +1004,8 @@
     ui.current.onclick=()=>{const task=currentTask();if(task){write(keyFor('selected'),task);discover();}};
     ui.open.onclick=()=>{const task=selected(),uid=identity();if(task && uid) window.open(`${ORIGIN}/company/personal/user/${uid}/tasks/task/view/${task.id}/`,'_blank','noopener');};
     ui.exists.onclick=()=>resolvePending(true);ui.absent.onclick=()=>resolvePending(false);
-    ui.resetPosition.onclick=()=>{place(16,42,true);note('Позиция панели сброшена.');};
-    window.addEventListener('resize',()=>{const box=host.getBoundingClientRect();place(box.left,box.top);});
     discover(); refresh();
-    if(layout.compact && !pending()) setCompact(true,false);
-    if(layout.hidden && !ui.hideTimer.disabled) setTimerHidden(true,false);
+    if(read('layout')?.hidden && !ui.hideTimer.disabled) setTimerHidden(true,false);
   }
   window.addEventListener('storage',event=>{
     if(event.key?.startsWith(PREFIX)) { const uid=identity();if(uid){taskCache=read(keyFor('tasks'))||[];refreshTasks();}refresh();if(event.key===PREFIX+keyFor('showAllMeetings',uid)) renderMeetings(); }

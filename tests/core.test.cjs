@@ -173,14 +173,15 @@ test('recurring calendar dates accept localized and formatted occurrence dates',
  assert.equal(C.calendarEventOnDay({RRULE,DATE_FROM:'02.10.2026 10:00:00'},'2026-02-10',context),false);
  assert.equal(C.calendarEventOnDay({RRULE,DATE_FROM:'10/02/2026 10:00:00'},'2026-10-02',context),true);
 });
-test('compact UI keeps timer on the main button and exposes collapse control',()=>{
+test('header UI keeps timer and compact settings on the same row',()=>{
  const source=fs.readFileSync(require.resolve('../BetterBitrix.user.js'),'utf8');
- assert.match(source,/@name\s+BetterBitrix/);assert.match(source,/<span class="title">BetterBitrix<\/span>/);
+ assert.match(source,/@name\s+BetterBitrix/);assert.match(source,/<header class="bar" id="bar" aria-label="BetterBitrix">/);
  assert.match(source,/@updateURL\s+https:\/\/nikoloj\.github\.io\/betterbitrix\/BetterBitrix\.meta\.js/);
  assert.match(source,/@downloadURL\s+https:\/\/nikoloj\.github\.io\/betterbitrix\/BetterBitrix\.user\.js/);
- assert.match(source,/id="collapse"/);assert.match(source,/ui\.collapse\.onclick/);
- assert.match(source,/class="icon" id="settingsToggle"[^>]+aria-label="Настройки"/);assert.doesNotMatch(source,/id="settingsToggle"[^>]*>Настройки<\/button>/);
- assert.match(source,/`■  Завершить · \$\{clock\}`/);assert.doesNotMatch(source,/id="workState"|id="elapsed"/);
+ assert.match(source,/class="icon" id="settingsToggle"[^>]+aria-label="Настройки"/);
+ assert.doesNotMatch(source,/id="collapse"|id="dragHandle"/);
+ assert.match(source,/const label=state \? clock : done/);
+ assert.match(source,/ui\.primaryText\.textContent=label/);
 });
 test('UI exposes icon-only quick eight-hour action',()=>{
  const source=fs.readFileSync(require.resolve('../BetterBitrix.user.js'),'utf8');
