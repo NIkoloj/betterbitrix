@@ -253,7 +253,57 @@
   }
 
   try {
-    check(Boolean(document.querySelector('#b24-eight-hours-panel')), 'the existing BetterBitrix panel mounts with the editor');
+    const timerHost = document.querySelector('#b24-eight-hours-panel');
+    check(Boolean(timerHost), 'the existing BetterBitrix panel mounts with the editor');
+    const timer = timerHost.shadowRoot;
+    const panel = timer.querySelector('#panel');
+    const hideTimer = timer.querySelector('#hideTimer');
+    const restoreTimer = timer.querySelector('#restoreTimer');
+    const compactTimer = timer.querySelector('#collapse');
+    const timerPrefix = 'b24-eight-hours-v1:';
+    const layout = () => JSON.parse(localStorage.getItem(timerPrefix + 'layout'));
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    const top = timerHost.getBoundingClientRect().top;
+    compactTimer.click();
+    check(panel.classList.contains('compact') && Math.abs(timerHost.getBoundingClientRect().top - top) <= 1,
+      'compact timer retains its top edge in the upper half', JSON.stringify({ top, after: timerHost.getBoundingClientRect().top, height: innerHeight, compact: panel.classList.contains('compact'), disabled: compactTimer.disabled }));
+    compactTimer.click();
+    timerHost.style.top = `${Math.max(innerHeight / 2 + 5, innerHeight - timerHost.offsetHeight - 24)}px`;
+    const bottom = timerHost.getBoundingClientRect().bottom;
+    compactTimer.click();
+    check(panel.classList.contains('compact') && Math.abs(timerHost.getBoundingClientRect().bottom - bottom) <= 1,
+      'compact timer retains its bottom edge in the lower half');
+    compactTimer.click();
+    timerHost.style.top = '42px';
+    const timerKey = timerPrefix + '72:workTimer';
+    const savedTimer = JSON.stringify({ status: 'running', task: { id: 21, title: 'Fixture' }, startedAt: Date.now() });
+    localStorage.setItem(timerKey, savedTimer);
+    hideTimer.click();
+    check(panel.hidden && !restoreTimer.hidden && timerHost.offsetWidth <= 24 && layout().hidden &&
+      localStorage.getItem(timerKey) === savedTimer && timer.activeElement === restoreTimer,
+      'hiding leaves one tiny restore target and preserves a running timer');
+    restoreTimer.click();
+    check(!panel.hidden && restoreTimer.hidden && !layout().hidden && timer.activeElement === hideTimer,
+      'clicking the dot restores the panel and moves keyboard focus back');
+    localStorage.removeItem(timerKey);
+    const warningKey = timerPrefix + '72:journal';
+    hideTimer.click();
+    localStorage.setItem(warningKey, JSON.stringify({ '2026-01-01': { status: 'pending', taskId: 21 } }));
+    await waitFor(() => !panel.hidden && !timer.querySelector('#resolve').hidden,
+      'restore hidden timer for an unresolved record');
+    check(hideTimer.disabled, 'pending time write cannot be hidden behind the dot');
+    localStorage.removeItem(warningKey);
+    const learnKey = timerPrefix + 'learnMessage';
+    const learned = 'Настроено. Сегодняшние 8 часов уже записаны вручную. Кнопка доступна со следующего дня.';
+    const timerStatus = () => timer.querySelector('#status').textContent;
+    localStorage.setItem(learnKey, JSON.stringify({ uid: 72, text: learned, expiresAt: Date.now() + 2000 }));
+    await waitFor(() => timerStatus() === learned, 'the fresh setup confirmation is shown');
+    localStorage.setItem(learnKey, JSON.stringify({ uid: 72, text: learned, expiresAt: Date.now() - 10 }));
+    await waitFor(() => timerStatus() !== learned, 'expired setup confirmation is dismissed');
+    localStorage.setItem(learnKey, JSON.stringify({ uid: 72, text: learned }));
+    await new Promise(resolve => setTimeout(resolve, 290));
+    check(timerStatus() !== learned, 'the legacy saved setup confirmation does not reappear');
+    localStorage.removeItem(learnKey);
     const bridge = await window.__betterBitrixDesktop.execute('state');
     check(bridge.uid === 72, 'the existing Portable browser runtime retains its session');
     check(document.querySelectorAll('[data-betterbitrix-editor="launch"]').length === 1, 'one installed userscript adds one editor button');

@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const C=require('../BetterBitrix.user.js');
-const source=fs.readFileSync(require.resolve('../BetterBitrix.user.js'),'utf8').replace(/\}\)\(\);\s*$/, 'globalThis.__testRuntime={addDay,armLearning,journal,identity,claim,resolvePending,startWorkDay,togglePause,finishWorkDay,timerState,timerElapsedMs,formatClock,workDay,timeZoneFor,loadMeetings,renderMeetings,showAllMeetings,getMeetingsState:()=>meetingsState,setMeetingsUI:value=>{ui=value;}};})();');
+const source=fs.readFileSync(require.resolve('../BetterBitrix.user.js'),'utf8').replace(/\}\)\(\);\s*$/, 'globalThis.__testRuntime={addDay,armLearning,readLearnMessage,journal,identity,claim,resolvePending,startWorkDay,togglePause,finishWorkDay,timerState,timerElapsedMs,formatClock,workDay,timeZoneFor,loadMeetings,renderMeetings,showAllMeetings,getMeetingsState:()=>meetingsState,setMeetingsUI:value=>{ui=value;}};})();');
 const prefix='b24-eight-hours-v1:';
 const origin='https://b24.entgld.com';
 const shared=()=>({store:new Map(),locks:new Set(),calls:[],fetch:async()=>({ok:true,status:200,json:async()=>({status:'success',data:{id:891},errors:[]})})});
@@ -237,4 +237,22 @@ test('allowing a retry still requires explicit synchronous confirmation',async()
  const s=shared();seed(s);s.store.set(prefix+'1178:journal',JSON.stringify({[C.day()]:{status:'pending',taskId:129769}}));
  const r=runtime(s);let confirms=0;r.window.confirm=()=>{confirms++;return false};r.__testRuntime.resolvePending(false);await new Promise(resolve=>setImmediate(resolve));
  assert.equal(confirms,1);assert.equal(journal(s)[C.day()].status,'pending');
+});
+
+test('setup confirmation expires without forgetting the learned profile or recorded day',async()=>{
+ const s=shared(),raw=seed(s);s.store.delete(prefix+'1178:profile');
+ const now=Date.now(); class Clock extends Date {static now(){return now;}}
+ s.fetch=async()=>({ok:true,status:200,clone:()=>({text:async()=>JSON.stringify({status:'success',data:{id:891},errors:[]})})});
+ const r=runtime(s,1178,Clock);
+ await r.__testRuntime.armLearning();
+ await r.window.fetch(raw.url,{method:'POST',body:raw.body,headers:{'Content-Type':'application/json'}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.match(r.__testRuntime.readLearnMessage(1178,now),/Настроено/);
+ assert.equal(r.__testRuntime.readLearnMessage(1178,now+10000),'');
+ const saved=JSON.parse(s.store.get(prefix+'learnMessage'));
+ delete saved.expiresAt;s.store.set(prefix+'learnMessage',JSON.stringify(saved));
+ assert.equal(r.__testRuntime.readLearnMessage(1178,now),'');
+ assert.equal(Object.values(journal(s))[0].status,'done');
+ assert(s.store.has(prefix+'1178:profile'));
+ assert.equal(s.calls.length,1);
 });

@@ -561,6 +561,12 @@
       return null;
     }
   }
+  const LEARNED_SUCCESS='Настроено. Сегодняшние 8 часов уже записаны вручную. Кнопка доступна со следующего дня.';
+  function readLearnMessage(uid, now=Date.now()) {
+    const learned=read('learnMessage');
+    if(!uid || learned?.uid!==uid || (learned.text===LEARNED_SUCCESS && !(learned.expiresAt>now))) return '';
+    return learned.text;
+  }
   async function learn(result, rawResponse) {
     const {profile,arm}=result;
     // The manual save happened already. Unknown outcomes are blocked as well.
@@ -582,7 +588,7 @@
           const task=(read(keyFor('tasks',arm.userId)) || []).find(t=>t.id===arm.taskId) || {id:arm.taskId,title:`Задача #${arm.taskId}`};
           write(keyFor('selected',arm.userId),task);
           mark(arm.userId,arm.date,{status:'done',taskId:arm.taskId,...(created ? {entryId:created.id} : {}),at:Date.now(),manual:true});
-          write('learnMessage',{uid:arm.userId,text:'Настроено. Сегодняшние 8 часов уже записаны вручную. Кнопка доступна со следующего дня.'});
+          write('learnMessage',{uid:arm.userId,text:LEARNED_SUCCESS,expiresAt:Date.now()+10000});
         } else {
           mark(arm.userId,arm.date,{status:'pending',taskId:arm.taskId,at:Date.now(),manual:true});
           write('learnMessage',{uid:arm.userId,text:result.unsupported ? `Скрипт не научился: ${result.unsupported} Проверь, что именно записалось в задачу. Повтор заблокирован до проверки.` : 'Не удалось распознать ответ Bitrix. Проверь трудозатраты. Профиль не сохранён, повторная запись заблокирована.'});
@@ -640,10 +646,10 @@
       if (pending(uid) || journal(uid)[workDay(new Date(),uid)]?.status==='done') throw Error('Сегодняшняя запись уже есть или её результат требует проверки.');
       const old=read('arm');
       if (old?.until>Date.now()) throw Error('Настройка уже включена.');
+      message='';
       write('arm',{userId:uid,taskId:task.id,date:workDay(new Date(),uid),until:Date.now()+10*60*1000,claimed:false});
       remove('learnMessage');
     });
-    note(`Открой задачу #${task.id}. В её учёте времени вручную сохрани 8 часов, 0 минут, комментарий «${MARKER}». Это уже будет сегодняшняя запись.`);
   }
   const timerState=(uid=identity())=>uid ? read(keyFor('workTimer',uid)) : null;
   const timerElapsedMs=(state,now=Date.now())=>state ? Math.max(0,Number(state.accumulatedMs)||0)+(state.status==='running' ? Math.max(0,now-Number(state.startedAt||now)) : 0) : 0;
@@ -793,19 +799,19 @@
     const workTask=state?.task || task;
     ui.taskLine.textContent=workTask ? `${state ? 'Сейчас' : 'По умолчанию'}: #${workTask.id} · ${workTask.title}` : 'Выбери задачу в настройках';
     ui.selected.textContent=task ? `По умолчанию: #${task.id} · ${task.title}` : 'Задача по умолчанию не выбрана';
-    const learned=read('learnMessage');
-    ui.status.textContent=learned?.uid===uid ? learned.text : message || (unresolved ? 'Нужно проверить результат записи в задаче.' : active ? `Настройка: сохрани 8 часов с комментарием «${MARKER}» через форму Bitrix.` : !profile ? 'Первый запуск: выбери задачу и выполни настройку Bitrix.' : !task ? 'Выбери задачу по умолчанию.' : '');
+    ui.status.textContent=readLearnMessage(uid) || message || (unresolved ? 'Нужно проверить результат записи в задаче.' : active ? `Открой задачу #${arm.taskId}. В её учёте времени вручную сохрани 8 часов, 0 минут, комментарий «${MARKER}». Это уже будет сегодняшняя запись.` : !profile ? 'Первый запуск: выбери задачу и выполни настройку Bitrix.' : !task ? 'Выбери задачу по умолчанию.' : '');
     ui.status.hidden=!ui.status.textContent;
     ui.resolve.hidden=!unresolved;
     if((!profile || !task) && !ui.settingsPane.dataset.autoOpened) {
       ui.settingsPane.hidden=false;
       ui.settingsPane.dataset.autoOpened='true';
     }
+    ui.hideTimer.disabled=busy || !!unresolved || !!active || isSubmitting;
+    ui.collapse.disabled=!!unresolved;
     if(unresolved) {
+      ui.setTimerHidden(false,false);
       ui.settingsPane.hidden=false;
-      ui.panel.classList.remove('compact');
-      ui.collapse.textContent='−';
-      ui.collapse.title='Свернуть панель';
+      if(ui.panel.classList.contains('compact')) ui.setTimerCompact(false,false);
     }
     const settingsOpen=!ui.settingsPane.hidden;
     ui.settingsToggle.title=settingsOpen ? 'Скрыть настройки' : 'Настройки';
@@ -843,6 +849,9 @@
       .link{border:0;background:transparent;color:#1683d8;padding:4px 0;font-weight:600}.link:hover{background:transparent;color:#056bb9;text-decoration:underline}
       button{font:inherit;cursor:pointer;border:1px solid #ccd6e0;background:#f5f7fa;color:#2c3d50;border-radius:8px;padding:7px}button:hover{background:#eaf0f5}button:disabled{opacity:.52;cursor:default}
       .icon,.collapse{width:27px;height:27px;padding:0;display:grid;place-items:center}.collapse{font-size:17px;line-height:1}.icon svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.icon.active{color:#0876c7;background:#e4f2fb;border-color:#afd4ec}
+      .timer-dot{width:24px;height:24px;padding:0;display:grid;place-items:center;border:0;border-radius:50%;background:transparent}
+      .timer-dot::before{content:'';width:9px;height:9px;border-radius:50%;background:#1683d8;box-shadow:0 0 0 1px #fff}
+      .timer-dot:hover,.timer-dot:focus-visible{background:#e4f2fb;outline:2px solid #1683d8;outline-offset:1px}
       .actions{display:flex;gap:7px;align-items:stretch}.primary{flex:1;min-width:0;padding:11px;margin-top:10px;background:#0d83dd;color:#fff;border:0;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}.primary:hover{background:#0874c4}.primary:disabled{background:#7196b2;opacity:.78}
       .quick{flex:0 0 42px;margin-top:10px;padding:8px;background:#eef7fd;color:#0876c7;border-color:#b8d9ef}.quick:hover{background:#dceffa}.quick svg{display:block;width:22px;height:22px;margin:auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
       .pause{width:100%;margin-top:7px;background:#fff;font-weight:600}
@@ -856,7 +865,7 @@
     </style><section class="panel" id="panel" aria-label="Таймер рабочего дня Bitrix">
       <header id="dragHandle" title="Перетащи панель в удобное место">
         <span class="title">BetterBitrix</span>
-        <span class="tools"><button class="icon" id="meetingsToggle" title="Созвоны сегодня" aria-label="Созвоны сегодня"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M7 3v4M17 3v4M3 10h18M7 14h3M14 14h3M7 18h3"></path></svg></button><button class="icon" id="daily" title="Открыть дейлик" aria-label="Открыть дейлик"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"></rect><path d="m16 10 5-3v10l-5-3z"></path></svg></button><button class="icon" id="settingsToggle" title="Настройки" aria-label="Настройки"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5v.2a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1A2 2 0 1 1 4.3 17l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3 1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.8-.3l.1-.1A2 2 0 1 1 19.7 7l-.1.1a1.7 1.7 0 0 0-.3 1.8 1.7 1.7 0 0 0 1.5 1h.2a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1.1z"></path></svg></button><button class="collapse" id="collapse" title="Свернуть панель">−</button></span>
+        <span class="tools"><button class="icon" id="meetingsToggle" title="Созвоны сегодня" aria-label="Созвоны сегодня"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M7 3v4M17 3v4M3 10h18M7 14h3M14 14h3M7 18h3"></path></svg></button><button class="icon" id="daily" title="Открыть дейлик" aria-label="Открыть дейлик"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"></rect><path d="m16 10 5-3v10l-5-3z"></path></svg></button><button class="icon" id="settingsToggle" title="Настройки" aria-label="Настройки"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5v.2a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1A2 2 0 1 1 4.3 17l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3 1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.8-.3l.1-.1A2 2 0 1 1 19.7 7l-.1.1a1.7 1.7 0 0 0-.3 1.8 1.7 1.7 0 0 0 1.5 1h.2a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1.1z"></path></svg></button><button type="button" class="icon" id="hideTimer" title="Скрыть таймер в точку" aria-label="Скрыть таймер в точку"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 10.7a2 2 0 0 0 2.7 2.7M8 5.7a10 10 0 0 1 4-.7c5.5 0 9 7 9 7a15 15 0 0 1-2.8 3.8M6.2 6.2A17 17 0 0 0 3 12s3.5 7 9 7a9 9 0 0 0 4.2-1.1"></path></svg></button><button type="button" class="collapse" id="collapse" title="Свернуть панель" aria-label="Свернуть панель">−</button></span>
       </header>
       <div class="meetings aux" id="meetingsPane" hidden><div class="meetings-head"><span>Созвоны сегодня</span><button id="refreshMeetings" title="Обновить календарь">↻</button></div><div class="meetings-status" id="meetingsStatus"></div><div class="meetings-list" id="meetingsList"></div></div>
       <div class="actions"><button class="primary" id="primary">▷  Начать рабочий день</button><button class="quick" id="quickAdd" title="Записать 8 часов сразу" aria-label="Записать 8 часов сразу"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="12" r="7"></circle><path d="M10 8v4l2.5 1.5M17 5v6M14 8h6"></path></svg></button></div>
@@ -878,7 +887,7 @@
         <div class="row"><button id="configure">Настроить Bitrix</button><button id="cancel" hidden>Отменить настройку</button><button id="resetPosition">Сбросить позицию</button></div>
         <div class="hint">Если старая настройка сохранилась, заново настраивать ничего не нужно. Иначе один раз сохрани через штатную форму 8 часов с комментарием «${MARKER}» — скрипт запомнит формат записи.</div>
       </div>
-    </section>`;
+    </section><button type="button" class="timer-dot" id="restoreTimer" title="Показать таймер" aria-label="Показать таймер" hidden></button>`;
     document.body.appendChild(host);
     ui=Object.fromEntries([...shadow.querySelectorAll('[id]')].map(el=>[el.id,el]));
     ui.timeZone.options[0].textContent=`Автоматически — ${browserTimeZone()}`;
@@ -915,13 +924,29 @@
     };
     ui.dragHandle.onpointerup=finishDrag; ui.dragHandle.onpointercancel=finishDrag;
     const setCompact=(compact,save=true)=>{
+      const box=host.getBoundingClientRect();
+      const anchorBottom=box.top>window.innerHeight/2;
       ui.panel.classList.toggle('compact',compact);
       if(compact) { ui.settingsPane.hidden=true;ui.meetingsPane.hidden=true; }
       ui.collapse.textContent=compact ? '+' : '−';
       ui.collapse.title=compact ? 'Развернуть панель' : 'Свернуть панель';
-      if(save) write('layout',{...(read('layout') || {}),compact});
-      requestAnimationFrame(()=>{const box=host.getBoundingClientRect();place(box.left,box.top);});
+      ui.collapse.setAttribute('aria-label',ui.collapse.title);
+      const top=anchorBottom ? Math.min(box.bottom,window.innerHeight-8)-host.offsetHeight : box.top;
+      place(box.left,top);
+      if(save) write('layout',{...(read('layout') || {}),...clampPosition(box.left,top),compact});
     };
+    const setTimerHidden=(hidden,save=true)=>{
+      if(ui.panel.hidden===hidden) return;
+      const box=host.getBoundingClientRect();
+      ui.panel.hidden=hidden;
+      ui.restoreTimer.hidden=!hidden;
+      place(box.left,box.top);
+      if(save) write('layout',{...(read('layout') || {}),hidden});
+    };
+    ui.setTimerCompact=setCompact;
+    ui.setTimerHidden=setTimerHidden;
+    ui.hideTimer.onclick=()=>{setTimerHidden(true);ui.restoreTimer.focus({preventScroll:true});};
+    ui.restoreTimer.onclick=()=>{setTimerHidden(false);ui.hideTimer.focus({preventScroll:true});};
     ui.primary.onclick=()=>timerState() ? finishWorkDay() : startWorkDay();
     ui.quickAdd.onclick=()=>addDay(28800);
     ui.pause.onclick=togglePause;
@@ -981,6 +1006,7 @@
     window.addEventListener('resize',()=>{const box=host.getBoundingClientRect();place(box.left,box.top);});
     discover(); refresh();
     if(layout.compact && !pending()) setCompact(true,false);
+    if(layout.hidden && !ui.hideTimer.disabled) setTimerHidden(true,false);
   }
   window.addEventListener('storage',event=>{
     if(event.key?.startsWith(PREFIX)) { const uid=identity();if(uid){taskCache=read(keyFor('tasks'))||[];refreshTasks();}refresh();if(event.key===PREFIX+keyFor('showAllMeetings',uid)) renderMeetings(); }
