@@ -267,6 +267,56 @@
     const calendar = timer.querySelector('#meetingsToggle');
     const settingsPane = timer.querySelector('#settingsPane');
     const barBounds = () => bar.getBoundingClientRect();
+    const grip = timer.querySelector('#moveTimer');
+    const center = () => (barBounds().left + barBounds().right) / 2;
+    const px = (type, x, y) => grip.dispatchEvent(new PointerEvent(type, {
+      pointerId: 31, pointerType: 'mouse', isPrimary: true, clientX: x, clientY: y, button: 0,
+      bubbles: true, composed: true
+    }));
+    const key = name => grip.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, composed: true }));
+    const reloadKey = 'bb-header-position-test';
+    if (!sessionStorage.getItem(reloadKey)) {
+      check(Math.abs(center() - innerWidth/2) < 1, 'timer starts centered if there is no saved position');
+      // Synthetic pointer events do not register an active pointer in Chromium.
+      grip.setPointerCapture = () => {};
+      const x = center(), y = barBounds().top;
+      px('pointerdown', x, y);
+      px('pointermove', x, y + 100);
+      px('pointerup', x, y + 100);
+      check(Math.abs(center() - x) < 1 && !layout()?.headerX, 'vertical-only drag cannot move or save the timer');
+      px('pointerdown', x, y);
+      px('pointermove', x - 58, y + 90);
+      px('pointercancel', x - 58, y + 90);
+      check(Math.abs(center() - x) < 1 && !layout()?.headerX, 'cancelled drag restores the previous position without saving');
+      px('pointerdown', x, y);
+      px('pointermove', x + 72, y + 90);
+      check(Math.abs(center() - (x + 72)) < 1 && Math.abs(barBounds().top - y) < 1 && !layout()?.headerX,
+        'pointer movement is horizontal only and only release saves it');
+      px('pointerup', x + 72, y + 90);
+      check(Math.abs(layout().headerX * innerWidth - center()) < 1, 'release stores the horizontal position');
+      sessionStorage.setItem(reloadKey, JSON.stringify({ center: center(), top: y }));
+      location.reload();
+      return;
+    }
+    const savedPosition = JSON.parse(sessionStorage.getItem(reloadKey));
+    sessionStorage.removeItem(reloadKey);
+    check(Math.abs(center() - savedPosition.center) < 1 && Math.abs(barBounds().top - savedPosition.top) < 1,
+      'refresh restores the exact horizontal position without moving the header vertically');
+    grip.setPointerCapture = () => {};
+    const edgeX = center(), edgeY = barBounds().top;
+    px('pointerdown', edgeX, edgeY);
+    px('pointermove', -innerWidth, edgeY);
+    px('pointerup', -innerWidth, edgeY);
+    check(barBounds().left >= 7 && barBounds().left < 10, 'drag clamps to the left viewport edge');
+    settings.click();
+    check(details.getBoundingClientRect().left >= 7 && details.getBoundingClientRect().right <= innerWidth - 7,
+      'settings stay fully inside the viewport when the timer is at the edge');
+    settings.click();
+    const beforeKey = center();
+    key('ArrowRight');
+    check(Math.abs(center() - beforeKey - 16) < 1, 'focused grip supports horizontal keyboard movement');
+    key('Home');
+    check(layout().headerX === .5 && Math.abs(center() - innerWidth/2) < 1, 'Home restores and saves the centered position');
     const base = barBounds();
     check(base.top >= 4 && base.bottom <= 45 && base.left >= 0 && base.right <= innerWidth &&
       Math.abs((base.left + base.right) / 2 - innerWidth / 2) <= 1 && details.hidden,

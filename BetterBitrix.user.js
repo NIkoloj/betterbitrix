@@ -859,6 +859,7 @@
     if(window.top!==window || !document.body || document.getElementById('b24-eight-hours-panel')) return;
     const host=document.createElement('div'); host.id='b24-eight-hours-panel';
     host.style.cssText='position:fixed;left:50%;top:9px;transform:translateX(-50%);z-index:2147483647;';
+    const flyoutWidth=360, gutter=8;
     const shadow=host.attachShadow({mode:'open'});
     shadow.innerHTML=`<style>
       :host{all:initial;font-family:Arial,sans-serif;color:#202b38}*{box-sizing:border-box}
@@ -871,6 +872,9 @@
       .bar button{height:26px;border:0;border-radius:6px;padding:0 7px;background:transparent;color:inherit;font-weight:600;white-space:nowrap}
       .bar button:not(:disabled):hover,.bar button.active{background:#315784;color:#fff}
       .bar .icon{width:28px;padding:0;display:grid;place-items:center;position:relative}
+      .bar .grip{width:21px;padding:0;display:grid;place-items:center;cursor:grab;color:#9eb4ce;touch-action:none;user-select:none}
+      .bar .grip.dragging{cursor:grabbing;background:#315784;color:#fff}
+      .grip svg{width:12px;height:16px;fill:currentColor}
       .icon svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
       .bar .primary{display:flex;align-items:center;justify-content:center;gap:6px;min-width:106px;background:#244d7a;color:#ecf5ff;font-size:12px;font-variant-numeric:tabular-nums}
       .bar .primary:disabled{opacity:1;color:#9eb4ce;background:transparent}
@@ -883,7 +887,7 @@
       .timer-dot{width:28px;height:32px;padding:0;display:grid;place-items:center;border:0;border-radius:7px;background:transparent}
       .timer-dot::before{content:'';width:8px;height:8px;border-radius:50%;background:#76c5ff;box-shadow:0 0 0 1px #12345f}
       .timer-dot:hover,.timer-dot:focus-visible{background:#244d7a;outline:2px solid #73c9ff}
-      .details{position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);width:min(360px,calc(100vw - 16px));max-height:calc(100vh - 60px);overflow:auto;overscroll-behavior:contain;padding:10px 12px;border:1px solid #dce5ef;border-radius:11px;background:#fff;box-shadow:0 8px 26px #102e5538}
+      .details{position:absolute;top:calc(100% + 6px);left:calc(50% + var(--timer-flyout-shift, 0px));transform:translateX(-50%);width:min(${flyoutWidth}px,calc(100vw - ${2*gutter}px));max-height:calc(100vh - 60px);overflow:auto;overscroll-behavior:contain;padding:10px 12px;border:1px solid #dce5ef;border-radius:11px;background:#fff;box-shadow:0 8px 26px #102e5538}
       .taskline{font-size:11px;color:#4f6279;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .status-box{display:flex;align-items:flex-start;gap:6px;margin:4px 0;padding:7px 8px;background:#fff8e7;border-radius:7px;color:#684f18}
       .status{flex:1;min-width:0;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -896,6 +900,7 @@
       .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.hint{font-size:11px;line-height:1.45;color:#718091;margin-top:8px}.resolve{padding:8px 0 2px}[hidden]{display:none!important}
     </style><section class="panel" id="panel" aria-label="Таймер рабочего дня Bitrix">
       <header class="bar" id="bar" aria-label="BetterBitrix">
+        <button type="button" class="grip" id="moveTimer" title="Перетащи влево или вправо. Двойной щелчок: вернуть в центр" aria-label="Переместить таймер по горизонтали" aria-keyshortcuts="ArrowLeft ArrowRight Home"><svg viewBox="0 0 12 16" aria-hidden="true"><circle cx="4" cy="3" r="1.25"/><circle cx="8" cy="3" r="1.25"/><circle cx="4" cy="8" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="4" cy="13" r="1.25"/><circle cx="8" cy="13" r="1.25"/></svg></button>
         <span class="actions"><button type="button" class="primary" id="primary" aria-label="Начать рабочий день"><span id="primaryIcon" aria-hidden="true">▶</span><span id="primaryText" aria-hidden="true">Начать день</span></button><button type="button" class="pause" id="pause" aria-label="Пауза" hidden>Ⅱ</button></span>
         <span class="tools"><button class="icon" id="meetingsToggle" title="Созвоны сегодня" aria-label="Созвоны сегодня"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M7 3v4M17 3v4M3 10h18M7 14h3M14 14h3M7 18h3"></path></svg></button><button class="icon" id="daily" title="Открыть дейлик" aria-label="Открыть дейлик"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"></rect><path d="m16 10 5-3v10l-5-3z"></path></svg></button><button class="icon" id="settingsToggle" title="Настройки" aria-label="Настройки"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5v.2a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1A2 2 0 1 1 4.3 17l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3 1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.8-.3l.1-.1A2 2 0 1 1 19.7 7l-.1.1a1.7 1.7 0 0 0-.3 1.8 1.7 1.7 0 0 0 1.5 1h.2a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1.1z"></path></svg></button><button type="button" class="icon" id="hideTimer" title="Скрыть таймер в точку" aria-label="Скрыть таймер в точку"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 10.7a2 2 0 0 0 2.7 2.7M8 5.7a10 10 0 0 1 4-.7c5.5 0 9 7 9 7a15 15 0 0 1-2.8 3.8M6.2 6.2A17 17 0 0 0 3 12s3.5 7 9 7a9 9 0 0 0 4.2-1.1"></path></svg></button><button type="button" class="icon" id="quickAdd" title="Записать 8 часов сразу" aria-label="Записать 8 часов сразу"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="12" r="7"></circle><path d="M10 8v4l2.5 1.5M17 5v6M14 8h6"></path></svg></button></span>
       </header>
@@ -926,10 +931,76 @@
       const existing=new Set([...ui.timeZone.options].map(option=>option.value));
       for(const zone of Intl.supportedValuesOf('timeZone')) if(!existing.has(zone)) ui.timeZone.add(new Option(zone,zone));
     }
+    const readHeaderX=()=>{
+      const saved=read('layout')?.headerX;
+      return Number.isFinite(saved) && saved>=0 && saved<=1 ? saved : .5;
+    };
+    let headerX=readHeaderX(), drag=null;
+    const clampCenter=(x,width)=>{
+      const min=Math.min(window.innerWidth/2,gutter+width/2);
+      return Math.min(window.innerWidth-min,Math.max(min,x));
+    };
+    const position=()=>{
+      const center=clampCenter(headerX*window.innerWidth,host.offsetWidth);
+      const sheetCenter=clampCenter(center,Math.min(flyoutWidth,Math.max(0,window.innerWidth-2*gutter)));
+      host.style.left=`${center}px`;
+      host.style.setProperty('--timer-flyout-shift',`${sheetCenter-center}px`);
+    };
+    const saveHeaderX=()=>{
+      write('layout',{...(read('layout') || {}),headerX});
+    };
+    const moveTo=x=>{
+      headerX=clampCenter(x,host.offsetWidth)/Math.max(1,window.innerWidth);
+      position();
+    };
+    const resetHeaderX=()=>{headerX=.5;position();saveHeaderX();};
+    const grip=ui.moveTimer;
+    grip.addEventListener('pointerdown',event=>{
+      if(event.button!==0 || drag) return;
+      const bounds=host.getBoundingClientRect();
+      drag={id:event.pointerId,startX:event.clientX,center:bounds.left+bounds.width/2,prior:headerX,moved:false};
+      grip.setPointerCapture(event.pointerId);
+      grip.classList.add('dragging');
+    });
+    grip.addEventListener('pointermove',event=>{
+      if(drag?.id!==event.pointerId) return;
+      const dx=event.clientX-drag.startX;
+      if(!drag.moved && Math.abs(dx)<3) return;
+      drag.moved=true;
+      moveTo(drag.center+dx);
+    });
+    const finishDrag=(event,commit)=>{
+      if(drag?.id!==event.pointerId) return;
+      const previous=drag;
+      drag=null;
+      grip.classList.remove('dragging');
+      if(!commit) { headerX=previous.prior;position(); }
+      else if(previous.moved) saveHeaderX();
+    };
+    grip.addEventListener('pointerup',event=>finishDrag(event,true));
+    grip.addEventListener('pointercancel',event=>finishDrag(event,false));
+    grip.addEventListener('lostpointercapture',event=>finishDrag(event,false));
+    grip.addEventListener('dblclick',resetHeaderX);
+    grip.addEventListener('keydown',event=>{
+      if(drag || !['ArrowLeft','ArrowRight','Home','Enter',' '].includes(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if(['Home','Enter',' '].includes(event.key)) return resetHeaderX();
+      const bounds=host.getBoundingClientRect();
+      moveTo(bounds.left+bounds.width/2+(event.key==='ArrowLeft' ? -1 : 1)*(event.shiftKey ? 48 : 16));
+      saveHeaderX();
+    });
+    window.addEventListener('resize',position);
+    if(typeof ResizeObserver==='function') new ResizeObserver(position).observe(host);
+    window.addEventListener('storage',event=>{
+      if(event.key===PREFIX+'layout' && !drag) {headerX=readHeaderX();position();}
+    });
+    position();
     const setTimerHidden=(hidden,save=true)=>{
       if(ui.panel.hidden===hidden) return;
       ui.panel.hidden=hidden;
       ui.restoreTimer.hidden=!hidden;
+      position();
       if(save) write('layout',{...(read('layout') || {}),hidden});
     };
     ui.setTimerHidden=setTimerHidden;
