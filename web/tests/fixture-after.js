@@ -335,6 +335,33 @@
     act('redo');
     check(read() === '[b]Важное[/b]', 'redo restores format', canvas.innerHTML);
 
+    const editorScroll = root.querySelector('.center');
+    const editorControls = root.querySelector('.editor-chrome');
+    setSource(Array.from({ length: 80 }, (_, i) => `Абзац ${i + 1}`).join('\n'));
+    editorScroll.scrollTop = 0;
+    const controlsTop = editorControls.getBoundingClientRect().top;
+    editorScroll.scrollTop = editorScroll.scrollHeight;
+    check(editorScroll.scrollTop > 100 && Math.abs(editorControls.getBoundingClientRect().top - controlsTop) < 2 &&
+      editorControls.getBoundingClientRect().bottom < root.querySelector('footer').getBoundingClientRect().top,
+      'editor controls stay visible while scrolling a long draft');
+    select(textIn(canvas, 'Абзац 80'), 0, 'Абзац 80'.length);
+    act('italic');
+    check(read().endsWith('[i]Абзац 80[/i]'), 'pinned toolbar formats the end of a long draft');
+    setSource('[b]Важное[/b]');
+    const beforeClear = read();
+    const clearEditor = root.querySelector('[data-action="clear-editor"]');
+    act('clear-editor');
+    check(read() === '' && clearEditor.disabled && native.value === 'Штатный черновик' && !sends,
+      'clear empties only the visual editor and does not send anything');
+    act('undo');
+    check(read() === beforeClear && !clearEditor.disabled, 'clear can be undone with all formatting intact');
+    act('source');
+    act('clear-editor');
+    check(source.value === '' && root.activeElement === source, 'clear also works in the BBCode tab');
+    source.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+    check(source.value === beforeClear, 'keyboard undo restores the cleared BBCode exactly');
+    act('visual');
+
     select(textIn(canvas.querySelector('b, strong, [style*="font-weight"]'), 'Важное'), 0, 'Важное'.length);
     const styleMenu = root.querySelector('.style-menu');
     styleMenu.querySelector('summary').click();
@@ -419,7 +446,7 @@
     check(preview.querySelectorAll('img').length === 4, 'preview uses original image URLs');
     const wide = preview.getBoundingClientRect().width;
     act('narrow');
-    await waitFor(() => preview.getBoundingClientRect().width < wide - 200, 'narrow preview width');
+    await waitFor(() => preview.getBoundingClientRect().width <= Math.min(wide, 300) + 1, 'narrow preview width');
     check(preview.hasAttribute('data-narrow'), 'narrow preview changes the actual layout width');
     check(preview.querySelectorAll('a[href]')[0].href === pictureA, 'original opens from preview');
     act('visual');

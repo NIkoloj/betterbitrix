@@ -56,7 +56,8 @@
   const nav = element('nav', { className: 'bar' });
   const tabs = group(button('Редактор', 'visual', 'tab'), button('Предпросмотр', 'preview', 'tab'), button('BBCode', 'source', 'tab'));
   const widths = group(button('Широкий', 'wide', 'width'), button('Узкий', 'narrow', 'width'));
-  nav.append(tabs, widths);
+  const clearEditor = button('Очистить', 'clear-editor', 'clear-editor', 'Очистить поле (можно отменить)');
+  nav.append(tabs, widths, clearEditor);
 
   const toolbar = element('div', { className: 'bar toolbar' });
   toolbar.setAttribute('aria-label', 'Форматирование');
@@ -168,7 +169,9 @@
   const preview = element('div', { className: 'canvas preview' });
   previewArea.append(preview, element('p', { className: 'preview-note', textContent: 'Приблизительный вид. Размер превью и перенос изображений зависят от клиента Битрикс24.' }));
   workspace.append(canvas, source, previewArea);
-  center.append(nav, toolbar, paletteBar, urlBar, diskBar, settingsPanel, workspace);
+  const editorChrome = element('div', { className: 'editor-chrome' });
+  editorChrome.append(nav, toolbar, paletteBar, urlBar);
+  center.append(diskBar, settingsPanel, workspace);
 
   const footer = element('footer');
   const status = element('p', { className: 'status' });
@@ -184,7 +187,7 @@
   draftPicker.append(draftSummary, draftList);
   draftPicker.hidden = true;
   footer.append(status, group(recover, draftPicker, apply, send));
-  frame.append(header, center, delivery, footer);
+  frame.append(header, editorChrome, center, delivery, footer);
   dialog.append(frame);
   shadow.append(dialog, handoffNotice);
   document.body.append(host);
@@ -445,7 +448,10 @@
     if (!state?.ready) return;
     clearTimeout(backupTimer);
     backupTimer = setTimeout(save, 250);
-    const images = usedFiles(value());
+    const text = value();
+    clearEditor.hidden = state.mode === 'preview';
+    clearEditor.disabled = !text || Boolean(state.transferring);
+    const images = usedFiles(text);
     const pending = images.filter(id => !state.files.get(id).view);
     const uploading = images.some(id => uploadJobs.has(id));
     diskBar.hidden = !pending.length || (state.mode === 'preview' && !state.diskOptions);
@@ -1270,6 +1276,21 @@
     }
     switch (action) {
       case 'undo': case 'redo': stepHistory(action === 'undo' ? -1 : 1); break;
+      case 'clear-editor':
+        if (state.mode === 'preview' || state.transferring || !value()) break;
+        state.history.stopGrouping();
+        record();
+        closeUrl();
+        if (state.editMode === 'source') {
+          source.value = '';
+          source.focus();
+        } else {
+          setVisual('');
+          restoreSelection();
+        }
+        record();
+        say('Поле очищено. Можно отменить через Ctrl+Z.');
+        break;
       case 'settings': showSettings(); break;
       case 'settings-close': closeSettings(); break;
       case 'style': {

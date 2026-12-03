@@ -45,6 +45,7 @@
     .close::before { transform: rotate(45deg); }
     .close::after { transform: rotate(-45deg); }
     .center { overflow: auto; min-height: 0; scrollbar-gutter: stable; }
+    .editor-chrome { flex: none; position: relative; z-index: 2; background: #f4f6fb; }
     .bar {
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
       padding: 10px 20px; border-bottom: 1px solid #e6e9f2;
@@ -54,6 +55,7 @@
       color: #35409e; font-weight: 650; background: #e8ebff; border-color: #cdd5fa;
     }
     .toolbar { justify-content: flex-start; background: #fff; }
+    button.clear-editor { margin-inline-start: auto; padding: 5px 8px; background: transparent; border-color: transparent; font-size: 13px; }
     .toolbar .group + .group { border-left: 1px solid #e6e9f2; padding-left: 8px; }
     .toolbar .icon { min-width: 33px; padding: 5px 7px; }
     .style-menu { position: relative; }
@@ -193,7 +195,7 @@
     }
     @media (prefers-color-scheme: dark) {
       :host { color-scheme: dark; color: #e6e9f4; }
-      dialog, .inline-form { background: #242a3b; border-color: #3b445c; }
+      dialog, .inline-form, .editor-chrome { background: #242a3b; border-color: #3b445c; }
       header, footer, .toolbar, button, input, select { background: #1d2332; border-color: #404966; }
       .style-menu summary, .style-options, .settings-panel, .draft-picker summary, .draft-list {
         background: #1d2332; border-color: #404966;
