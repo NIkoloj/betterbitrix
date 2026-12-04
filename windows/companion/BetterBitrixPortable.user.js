@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterBitrix Portable — мост
 // @namespace    local.betterbitrix-portable
-// @version      0.3.4
+// @version      0.3.5
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @updateURL    https://nikoloj.github.io/betterbitrix/windows/companion/BetterBitrixPortable.meta.js
 // @downloadURL  https://nikoloj.github.io/betterbitrix/windows/companion/BetterBitrixPortable.user.js
@@ -568,6 +568,12 @@ const window=unsafeWindow, XMLHttpRequest=window.XMLHttpRequest, navigator=windo
       return null;
     }
   }
+  const LEARNED_SUCCESS='Настроено. Сегодняшние 8 часов уже записаны вручную. Кнопка доступна со следующего дня.';
+  function readLearnMessage(uid, now=Date.now()) {
+    const learned=read('learnMessage');
+    if(!uid || learned?.uid!==uid || (learned.text===LEARNED_SUCCESS && !(learned.expiresAt>now))) return '';
+    return learned.text;
+  }
   async function learn(result, rawResponse) {
     const {profile,arm}=result;
     // The manual save happened already. Unknown outcomes are blocked as well.
@@ -589,7 +595,7 @@ const window=unsafeWindow, XMLHttpRequest=window.XMLHttpRequest, navigator=windo
           const task=(read(keyFor('tasks',arm.userId)) || []).find(t=>t.id===arm.taskId) || {id:arm.taskId,title:`Задача #${arm.taskId}`};
           write(keyFor('selected',arm.userId),task);
           mark(arm.userId,arm.date,{status:'done',taskId:arm.taskId,...(created ? {entryId:created.id} : {}),at:Date.now(),manual:true});
-          write('learnMessage',{uid:arm.userId,text:'Настроено. Сегодняшние 8 часов уже записаны вручную. Кнопка доступна со следующего дня.'});
+          write('learnMessage',{uid:arm.userId,text:LEARNED_SUCCESS,expiresAt:Date.now()+10000});
         } else {
           mark(arm.userId,arm.date,{status:'pending',taskId:arm.taskId,at:Date.now(),manual:true});
           write('learnMessage',{uid:arm.userId,text:result.unsupported ? `Скрипт не научился: ${result.unsupported} Проверь, что именно записалось в задачу. Повтор заблокирован до проверки.` : 'Не удалось распознать ответ Bitrix. Проверь трудозатраты. Профиль не сохранён, повторная запись заблокирована.'});
@@ -647,10 +653,10 @@ const window=unsafeWindow, XMLHttpRequest=window.XMLHttpRequest, navigator=windo
       if (pending(uid) || journal(uid)[workDay(new Date(),uid)]?.status==='done') throw Error('Сегодняшняя запись уже есть или её результат требует проверки.');
       const old=read('arm');
       if (old?.until>Date.now()) throw Error('Настройка уже включена.');
+      message='';
       write('arm',{userId:uid,taskId:task.id,date:workDay(new Date(),uid),until:Date.now()+10*60*1000,claimed:false});
       remove('learnMessage');
     });
-    note(`Открой задачу #${task.id}. В её учёте времени вручную сохрани 8 часов, 0 минут, комментарий «${MARKER}». Это уже будет сегодняшняя запись.`);
   }
   const timerState=(uid=identity())=>uid ? read(keyFor('workTimer',uid)) : null;
   const timerElapsedMs=(state,now=Date.now())=>state ? Math.max(0,Number(state.accumulatedMs)||0)+(state.status==='running' ? Math.max(0,now-Number(state.startedAt||now)) : 0) : 0;
@@ -893,7 +899,7 @@ const window=unsafeWindow, XMLHttpRequest=window.XMLHttpRequest, navigator=windo
   const api = unsafeWindow.__betterBitrixDesktop;
   if (!api || !navigator.locks) return;
   const clientId = crypto.randomUUID();
-  let stopped = false, polling = false, executing = false, lastCalendar = 0;
+  let stopped = false, leading = false, polling = false, executing = false, lastCalendar = 0;
   let pendingResults = [];
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   unsafeWindow.addEventListener('pagehide', () => { stopped = true; });
@@ -973,14 +979,27 @@ const window=unsafeWindow, XMLHttpRequest=window.XMLHttpRequest, navigator=windo
     finally { polling = false; }
   }
   async function lead() {
-    while (!stopped) {
-      await navigator.locks.request('betterbitrix-portable-transport-v1', { mode: 'exclusive', ifAvailable: true }, async lock => {
-        if (!lock) return;
-        while (!stopped) { await tick();await sleep(2000); }
-      });
-      if (!stopped) await sleep(2000);
-    }
+    if (leading || stopped) return;
+    leading = true;
+    try {
+      while (!stopped) {
+        await navigator.locks.request('betterbitrix-portable-transport-v1', { mode: 'exclusive', ifAvailable: true }, async lock => {
+          if (!lock) return;
+          while (!stopped) {
+            await tick();
+            if (!stopped) await sleep(2000);
+          }
+        });
+        if (!stopped) await sleep(2000);
+      }
+    } finally { leading = false; }
   }
+  unsafeWindow.addEventListener('pageshow', event => {
+    // BFCache restores this script instance without running document-start again.
+    if (!event.persisted || !stopped) return;
+    stopped = false;
+    void lead();
+  });
   void lead();
 })();
 

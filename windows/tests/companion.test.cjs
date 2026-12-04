@@ -41,7 +41,7 @@ function world() {
       });
     }};
     vm.runInNewContext(transport,sandbox);
-    const result={state,location,close:()=>events.get('pagehide')?.(),hashChange:()=>events.get('hashchange')?.()};pages.push(result);return result;
+    const result={state,location,close:()=>events.get('pagehide')?.(),restore:()=>events.get('pageshow')?.({persisted:true}),hashChange:()=>events.get('hashchange')?.()};pages.push(result);return result;
   }
   function paired(){storage.set('portablePair',{port:47653,uid:1178,token:'A'.repeat(64)});}
   return {page,paired,advance,requests,storage,executions,nextCommand,offline:value=>disconnected=value};
@@ -74,6 +74,20 @@ test('closing the leader tab transfers the bridge to another tab using the saved
   first.close();await w.advance();await w.advance();
   const lastId=JSON.parse(w.requests.at(-1).data).clientId;
   assert.notEqual(lastId,firstId);assert.equal(w.storage.get('portablePair').token,'A'.repeat(64));
+});
+
+test('a page restored from the browser back-forward cache resumes the bridge without pairing again', async()=>{
+  const w=world();w.paired();const page=w.page();await flush();
+  assert.equal(w.requests.length,1);
+  const original=JSON.parse(w.requests[0].data).clientId;
+  page.close();await w.advance();await w.advance();
+  assert.equal(w.requests.length,1);
+  page.restore();page.restore();await flush();
+  assert.equal(w.requests.length,2);
+  assert.equal(JSON.parse(w.requests.at(-1).data).clientId,original);
+  await w.advance();
+  assert.equal(w.requests.length,3);
+  assert.equal(w.storage.get('portablePair').token,'A'.repeat(64));
 });
 
 test('command IDs are marked before execution and cannot be repeated after a tab restart',async()=>{

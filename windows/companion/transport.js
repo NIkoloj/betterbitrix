@@ -5,7 +5,7 @@
   const api = unsafeWindow.__betterBitrixDesktop;
   if (!api || !navigator.locks) return;
   const clientId = crypto.randomUUID();
-  let stopped = false, polling = false, executing = false, lastCalendar = 0;
+  let stopped = false, leading = false, polling = false, executing = false, lastCalendar = 0;
   let pendingResults = [];
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   unsafeWindow.addEventListener('pagehide', () => { stopped = true; });
@@ -85,13 +85,26 @@
     finally { polling = false; }
   }
   async function lead() {
-    while (!stopped) {
-      await navigator.locks.request('betterbitrix-portable-transport-v1', { mode: 'exclusive', ifAvailable: true }, async lock => {
-        if (!lock) return;
-        while (!stopped) { await tick();await sleep(2000); }
-      });
-      if (!stopped) await sleep(2000);
-    }
+    if (leading || stopped) return;
+    leading = true;
+    try {
+      while (!stopped) {
+        await navigator.locks.request('betterbitrix-portable-transport-v1', { mode: 'exclusive', ifAvailable: true }, async lock => {
+          if (!lock) return;
+          while (!stopped) {
+            await tick();
+            if (!stopped) await sleep(2000);
+          }
+        });
+        if (!stopped) await sleep(2000);
+      }
+    } finally { leading = false; }
   }
+  unsafeWindow.addEventListener('pageshow', event => {
+    // BFCache restores this script instance without running document-start again.
+    if (!event.persisted || !stopped) return;
+    stopped = false;
+    void lead();
+  });
   void lead();
 })();

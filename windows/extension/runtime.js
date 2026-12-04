@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         BetterBitrix
 // @namespace    local.bitrix-eight-hours
-// @version      2.3.4
-// @description  Рабочий таймер, быстрые 8 часов и ссылки на созвоны из календаря Bitrix.
+// @version      2.4.14
+// @description  Рабочий таймер, созвоны и визуальный редактор сообщений Bitrix.
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @supportURL   https://github.com/NIkoloj/betterbitrix/issues
 // @updateURL    https://nikoloj.github.io/betterbitrix/BetterBitrix.meta.js
@@ -562,6 +562,12 @@
       return null;
     }
   }
+  const LEARNED_SUCCESS='Настроено. Сегодняшние 8 часов уже записаны вручную. Кнопка доступна со следующего дня.';
+  function readLearnMessage(uid, now=Date.now()) {
+    const learned=read('learnMessage');
+    if(!uid || learned?.uid!==uid || (learned.text===LEARNED_SUCCESS && !(learned.expiresAt>now))) return '';
+    return learned.text;
+  }
   async function learn(result, rawResponse) {
     const {profile,arm}=result;
     // The manual save happened already. Unknown outcomes are blocked as well.
@@ -583,7 +589,7 @@
           const task=(read(keyFor('tasks',arm.userId)) || []).find(t=>t.id===arm.taskId) || {id:arm.taskId,title:`Задача #${arm.taskId}`};
           write(keyFor('selected',arm.userId),task);
           mark(arm.userId,arm.date,{status:'done',taskId:arm.taskId,...(created ? {entryId:created.id} : {}),at:Date.now(),manual:true});
-          write('learnMessage',{uid:arm.userId,text:'Настроено. Сегодняшние 8 часов уже записаны вручную. Кнопка доступна со следующего дня.'});
+          write('learnMessage',{uid:arm.userId,text:LEARNED_SUCCESS,expiresAt:Date.now()+10000});
         } else {
           mark(arm.userId,arm.date,{status:'pending',taskId:arm.taskId,at:Date.now(),manual:true});
           write('learnMessage',{uid:arm.userId,text:result.unsupported ? `Скрипт не научился: ${result.unsupported} Проверь, что именно записалось в задачу. Повтор заблокирован до проверки.` : 'Не удалось распознать ответ Bitrix. Проверь трудозатраты. Профиль не сохранён, повторная запись заблокирована.'});
@@ -641,10 +647,10 @@
       if (pending(uid) || journal(uid)[workDay(new Date(),uid)]?.status==='done') throw Error('Сегодняшняя запись уже есть или её результат требует проверки.');
       const old=read('arm');
       if (old?.until>Date.now()) throw Error('Настройка уже включена.');
+      message='';
       write('arm',{userId:uid,taskId:task.id,date:workDay(new Date(),uid),until:Date.now()+10*60*1000,claimed:false});
       remove('learnMessage');
     });
-    note(`Открой задачу #${task.id}. В её учёте времени вручную сохрани 8 часов, 0 минут, комментарий «${MARKER}». Это уже будет сегодняшняя запись.`);
   }
   const timerState=(uid=identity())=>uid ? read(keyFor('workTimer',uid)) : null;
   const timerElapsedMs=(state,now=Date.now())=>state ? Math.max(0,Number(state.accumulatedMs)||0)+(state.status==='running' ? Math.max(0,now-Number(state.startedAt||now)) : 0) : 0;
