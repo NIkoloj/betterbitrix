@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterBitrix
 // @namespace    local.bitrix-eight-hours
-// @version      2.4.17
+// @version      2.4.18
 // @description  Рабочий таймер, созвоны и визуальный редактор сообщений Bitrix.
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @supportURL   https://github.com/NIkoloj/betterbitrix/issues
@@ -783,6 +783,7 @@
   }
   function refresh() {
     if(!ui) return;
+    ui.syncCleanChatHeader?.();
     const uid=identity(), profile=uid && profileFor(uid), today=uid && journal(uid)[workDay(new Date(),uid)], unresolved=uid && pending(uid), arm=read('arm');
     const active=arm?.userId===uid && arm.until>Date.now();
     const task=uid && selected(), state=uid && timerState(uid), stateStatus=state?.status || 'idle';
@@ -1246,8 +1247,54 @@
   if(document.documentElement) applyChatTheme();
   else document.addEventListener('DOMContentLoaded',applyChatTheme,{once:true});
 
+  const cleanChatHeaderKey='cleanChatHeader';
+  const chatHeaderSelector='.app__header .air-header#header:has(#chat-menu)';
+  const nativeTrackPath='/marketplace/app/80/';
+  const nativeTrackURL=ORIGIN+nativeTrackPath;
+  const nativeTrackSelector=`:is(.air-header__track-tasks-button,a[href="${nativeTrackPath}"],a[href="${nativeTrackURL}"])`;
+  const trackShortcutSelector='[data-betterbitrix-track-shortcut]';
+  function installCleanHeaderStyle() {
+    if(document.getElementById('b24-clean-chat-header-style')) return;
+    const style=document.createElement('style'); style.id='b24-clean-chat-header-style';
+    const cleanHeader='html[data-betterbitrix-clean-chat-header] '+chatHeaderSelector;
+    const track=cleanHeader+` :is(${nativeTrackSelector},${trackShortcutSelector})`;
+    style.textContent=`
+      ${cleanHeader} :is(
+        #chat-menu #chat-menu_chat,.main-buttons-box:has(> #chat-menu) > #chat-menu_more_button,
+        #air-header-search,.air-header__search,
+        .air-header__start-work-button,
+        .air-user-profile-avatar__work-time-state,.air-user-profile-avatar__work-time-state-short
+      ) {display:none!important}
+      ${track} {
+        color:var(--bb-chat-text,#e8f1ff)!important;
+        background:transparent!important;
+        gap:5px!important;
+        padding:0 7px!important;
+        min-height:26px;
+        border-radius:6px!important;
+        font:600 12px/1 Arial,sans-serif!important;
+      }
+      ${cleanHeader} ${trackShortcutSelector} {
+        display:inline-flex;align-items:center;justify-content:center;flex:none;
+        white-space:nowrap;text-decoration:none;cursor:pointer;
+      }
+      ${track} > span:first-child:not(:only-child) {
+        border-width:4px 0 4px 6px!important;
+        border-left-color:currentColor!important;
+      }
+      ${track}:is(:hover,:focus-visible) {
+        background:color-mix(in srgb,currentColor 17%,transparent)!important;
+      }
+      ${track}:focus-visible {
+        outline:2px solid var(--bb-chat-link,#73c9ff);
+        outline-offset:2px;
+      }
+    `;
+    (document.head || document.documentElement).append(style);
+  }
   function mount() {
     if(window.top!==window || !document.body || document.getElementById('b24-eight-hours-panel')) return;
+    installCleanHeaderStyle();
     const host=document.createElement('div'); host.id='b24-eight-hours-panel';
     host.style.cssText='position:fixed;left:50%;top:9px;transform:translateX(-50%);z-index:2147483647;';
     const flyoutWidth=360, gutter=8;
@@ -1305,6 +1352,11 @@
       :host([data-betterbitrix-dark-panel]) .status-box{background:var(--bb-chat-raised);color:var(--bb-chat-warn)}
       :host([data-betterbitrix-dark-panel]) .timer-dot::before{background:var(--bb-chat-link);box-shadow:0 0 0 1px var(--bb-chat-border)}
       :host([data-betterbitrix-dark-panel]) button:focus-visible{outline-color:var(--bb-chat-link)}
+      :host([data-betterbitrix-native-header]) .bar{background:transparent;border-color:transparent;box-shadow:none}
+      :host([data-betterbitrix-native-header]) .bar .primary:not(:disabled){background:color-mix(in srgb,currentColor 12%,transparent)}
+      :host([data-betterbitrix-native-header]) .bar button:not(:disabled):hover,
+      :host([data-betterbitrix-native-header]) .bar button.active{background:color-mix(in srgb,currentColor 17%,transparent)}
+
 
     </style><section class="panel" id="panel" aria-label="Таймер рабочего дня Bitrix">
       <header class="bar" id="bar" aria-label="BetterBitrix">
@@ -1326,6 +1378,8 @@
         <label class="field-label" for="timeZone">Часовой пояс рабочего дня</label>
         <select id="timeZone" aria-label="Часовой пояс рабочего дня"><option value="auto">Автоматически — по браузеру</option><option value="UTC">UTC</option><option value="Europe/London">Europe/London</option><option value="Europe/Berlin">Europe/Berlin</option><option value="Europe/Helsinki">Europe/Helsinki</option><option value="Europe/Kaliningrad">Europe/Kaliningrad</option><option value="Europe/Moscow">Europe/Moscow</option><option value="Europe/Samara">Europe/Samara</option><option value="Asia/Yekaterinburg">Asia/Yekaterinburg</option><option value="Asia/Omsk">Asia/Omsk</option><option value="Asia/Krasnoyarsk">Asia/Krasnoyarsk</option><option value="Asia/Irkutsk">Asia/Irkutsk</option><option value="Asia/Yakutsk">Asia/Yakutsk</option><option value="Asia/Vladivostok">Asia/Vladivostok</option><option value="Asia/Magadan">Asia/Magadan</option><option value="Asia/Kamchatka">Asia/Kamchatka</option><option value="Asia/Dubai">Asia/Dubai</option><option value="Asia/Tbilisi">Asia/Tbilisi</option><option value="Asia/Almaty">Asia/Almaty</option><option value="Asia/Tashkent">Asia/Tashkent</option><option value="America/New_York">America/New_York</option><option value="America/Los_Angeles">America/Los_Angeles</option></select>
         <div class="hint" id="zoneHint"></div>
+        <label class="checkbox-label"><input id="cleanChatHeader" type="checkbox">Упрощённая шапка чатов</label>
+        <div class="hint">Скрывает «Чаты», «Ещё», поиск и штатный трекер только в верхней шапке мессенджера.</div>
         <label class="checkbox-label"><input id="showAllMeetings" type="checkbox">Показывать все сегодняшние звонки</label><div class="hint">Показывает все события календаря на сегодня. События без ссылки Zoom или Teams нельзя открыть.</div>
         <label class="field-label" for="dailyUrl">Ссылка на дейлик</label><input id="dailyUrl" type="url" inputmode="url" placeholder="https://…zoom.us/j/…" aria-label="Ссылка на дейлик Zoom или Teams"><div class="hint">Сохраняется только в этом браузере. После вставки нажми Enter или кликни вне поля.</div>
         <div class="row"><button id="configure">Настроить Bitrix</button><button id="cancel" hidden>Отменить настройку</button></div>
@@ -1344,21 +1398,90 @@
       return Number.isFinite(saved) && saved>=0 && saved<=1 ? saved : .5;
     };
     let headerX=readHeaderX(), drag=null;
+    let cleanChatHeader=read(cleanChatHeaderKey)!==false, nativeHeader=null, observedHeader=null;
     const clampCenter=(x,width)=>{
       const min=Math.min(window.innerWidth/2,gutter+width/2);
       return Math.min(window.innerWidth-min,Math.max(min,x));
     };
+    const clampPanelCenter=(x,width)=>{
+      const center=clampCenter(x,width);
+      if(!nativeHeader) return center;
+      const rightControls=nativeHeader.querySelectorAll('.air-header__user-profile,'+nativeTrackSelector+','+trackShortcutSelector);
+      let stop=window.innerWidth;
+      for(const control of rightControls) {
+        const rect=control.getBoundingClientRect();
+        if(rect.width>0 && rect.height>0) stop=Math.min(stop,rect.left);
+      }
+      const max=stop-gutter-width/2;
+      return max>=gutter+width/2 ? Math.min(center,max) : center;
+    };
     const position=()=>{
-      const center=clampCenter(headerX*window.innerWidth,host.offsetWidth);
+      const center=clampPanelCenter(headerX*window.innerWidth,host.offsetWidth);
       const sheetCenter=clampCenter(center,Math.min(flyoutWidth,Math.max(0,window.innerWidth-2*gutter)));
+      const rect=nativeHeader?.getBoundingClientRect();
+      host.style.top=rect && rect.height>0 && rect.bottom>0 ?
+        `${Math.max(0,rect.top+(rect.height-host.offsetHeight)/2)}px` : '9px';
       host.style.left=`${center}px`;
       host.style.setProperty('--timer-flyout-shift',`${sheetCenter-center}px`);
     };
+    const headerObserver=typeof ResizeObserver==='function' ? new ResizeObserver(position) : null;
+    const findNativeChatHeader=()=>{
+      const candidate=document.getElementById('header');
+      return candidate?.matches(chatHeaderSelector) && candidate.getClientRects().length ? candidate : null;
+    };
+    // If the portal leaves the header without a visible marketplace link,
+    // reuse its observed destination as a shortcut; never submit time from here.
+    const trackShortcut=document.createElement('a');
+    trackShortcut.setAttribute('data-betterbitrix-track-shortcut','');
+    trackShortcut.href=nativeTrackURL;
+    trackShortcut.target='_blank';
+    trackShortcut.rel='noopener';
+    trackShortcut.textContent='Затрекать время в задачи';
+    const syncTrackShortcut=header=>{
+      const profile=header?.querySelector('.air-header__user-profile');
+      const native=header && [...header.querySelectorAll(nativeTrackSelector)].some(el=>
+        el!==trackShortcut && !el.closest('[hidden]') && el.getClientRects().length &&
+        (typeof el.checkVisibility==='function' ? el.checkVisibility({visibilityProperty:true,opacityProperty:true}) :
+          getComputedStyle(el).visibility==='visible'));
+      if(profile && !native) {
+        if(profile.previousElementSibling===trackShortcut) return false;
+        profile.before(trackShortcut);
+      } else {
+        if(!trackShortcut.parentNode) return false;
+        trackShortcut.remove();
+      }
+      return true;
+    };
+    ui.syncCleanChatHeader=()=>{
+      const next=cleanChatHeader ? findNativeChatHeader() : null;
+      const shortcutChanged=syncTrackShortcut(next);
+      if(next===nativeHeader) {
+        if(shortcutChanged) position();
+        return;
+      }
+      nativeHeader=next;
+      host.toggleAttribute('data-betterbitrix-native-header',Boolean(nativeHeader));
+      if(observedHeader) headerObserver?.unobserve(observedHeader);
+      observedHeader=nativeHeader;
+      if(observedHeader) headerObserver?.observe(observedHeader);
+      position();
+    };
+    const applyCleanHeader=()=>{
+      document.documentElement.toggleAttribute('data-betterbitrix-clean-chat-header',cleanChatHeader);
+      ui.cleanChatHeader.checked=cleanChatHeader;
+      ui.syncCleanChatHeader();
+    };
+    ui.cleanChatHeader.onchange=()=>{
+      cleanChatHeader=ui.cleanChatHeader.checked;
+      try{localStorage.setItem(PREFIX+cleanChatHeaderKey,JSON.stringify(cleanChatHeader));}catch{/* local preference only */}
+      applyCleanHeader();
+    };
+    applyCleanHeader();
     const saveHeaderX=()=>{
       write('layout',{...(read('layout') || {}),headerX});
     };
     const moveTo=x=>{
-      headerX=clampCenter(x,host.offsetWidth)/Math.max(1,window.innerWidth);
+      headerX=clampPanelCenter(x,host.offsetWidth)/Math.max(1,window.innerWidth);
       position();
     };
     const resetHeaderX=()=>{headerX=.5;position();saveHeaderX();};
@@ -1402,6 +1525,8 @@
     if(typeof ResizeObserver==='function') new ResizeObserver(position).observe(host);
     window.addEventListener('storage',event=>{
       if(event.key===PREFIX+'layout' && !drag) {headerX=readHeaderX();position();}
+      if(event.key===PREFIX+cleanChatHeaderKey || event.key===null) {cleanChatHeader=read(cleanChatHeaderKey)!==false;applyCleanHeader();}
+
     });
     position();
     const setTimerHidden=(hidden,save=true)=>{

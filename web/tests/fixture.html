@@ -14,8 +14,32 @@
   .bx-im-dialog-chat__float-button_icon { display:block;width:20px;height:20px;background:#00ace3; }
   .bx-im-message-quote__text { color:#333!important; }
   .bx-im-message-quote__title { color:#004c85!important; }
+  .app__header { position:fixed;inset:0 0 auto;height:56px;background:#29303a; }
+  .app__header .air-header { height:56px;display:flex;align-items:center;justify-content:space-between; }
+  .app__header .air-header__personal-info { display:flex;align-items:center;gap:8px; }
+  .app__header .air-header__user-profile { width:32px;height:32px; }
   .bx-im-textarea__bottom { display: flex; align-items: center; gap: 8px; }
 </style>
+<header class="app__header"><div class="air-header" id="header">
+  <div class="air-header__menu" id="air-header-menu">
+    <div class="main-buttons main-buttons__scope ui-icon-set__scope --air">
+      <div class="main-buttons-box">
+        <div class="main-buttons-inner-container" id="chat-menu">
+          <div class="main-buttons-item" id="chat-menu_chat">Чаты</div>
+        </div>
+        <div class="main-buttons-item main-buttons-item-more-default main-buttons-item-more --has-menu" id="chat-menu_more_button">
+          <span class="main-buttons-item-link"><span class="main-buttons-item-text-box">Еще</span><span class="main-buttons-item-counter">99+</span></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="air-header__personal-info">
+    <div class="air-header__search" id="air-header-search"><input type="search" aria-label="Глобальный поиск"></div>
+    <div class="air-header__start-work-button" id="native-workday">Начать рабочий день</div>
+    <a class="air-header__track-tasks-button" id="native-track" href="#native-tracker" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:8px;background:#2c2c2c;color:#fff;text-decoration:none;padding:8px 16px;border-radius:8px;font-weight:600;font-size:13px;line-height:1;white-space:nowrap;cursor:pointer"><span style="display:inline-block;width:0;height:0;border-style:solid;border-width:6px 0 6px 10px;border-color:transparent transparent transparent #fff"></span><span>Затрекать время в задачи</span></a>
+    <button class="air-header__user-profile" id="native-profile">П</button>
+  </div>
+</div></header>
 <section data-dialog-id="chat501">
   <h1>Макет веб-чата</h1>
   <div class="bx-im-textarea__container">

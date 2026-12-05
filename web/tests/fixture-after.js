@@ -279,7 +279,56 @@
     }));
     const key = name => grip.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, composed: true }));
     const reloadKey = 'bb-header-position-test';
+    const clean = timer.querySelector('#cleanChatHeader');
+    const hiddenFromHeader = ['chat-menu_chat','chat-menu_more_button','air-header-search','native-workday'];
+    const nativeTrack = document.getElementById('native-track');
+    const trackBackground = () => getComputedStyle(nativeTrack).backgroundColor;
+    const displayed = id => getComputedStyle(document.getElementById(id)).display !== 'none';
+    const atNativeHeight = () => {
+      const header = document.querySelector('.air-header').getBoundingClientRect();
+      const bounds = barBounds();
+      return Math.abs((header.top + header.bottom - bounds.top - bounds.bottom)/2) < 1;
+    };
     if (!sessionStorage.getItem(reloadKey)) {
+      check(clean.checked && hiddenFromHeader.every(id=>!displayed(id)) && displayed('native-profile') &&
+        getComputedStyle(bar).backgroundColor === 'rgba(0, 0, 0, 0)' && atNativeHeight(),
+        'clean chat header hides the named controls and aligns BetterBitrix with the native header');
+      check(displayed('native-track') && trackBackground() === 'rgba(0, 0, 0, 0)' &&
+        nativeTrack.getBoundingClientRect().height === 26, 'the native time tracker is visible and styled like a toolbar button');
+      let nativeTrackClicks = 0;
+      nativeTrack.addEventListener('click', event => { event.preventDefault(); nativeTrackClicks++; });
+      nativeTrack.click();
+      check(nativeTrackClicks === 1 && nativeTrack.getAttribute('href') === '#native-tracker' &&
+        nativeTrack.target === '_blank', 'the original time tracking link and its click handler are preserved');
+      const shortcut = () => document.querySelector('[data-betterbitrix-track-shortcut]');
+      check(!shortcut(), 'the native time link is never duplicated');
+      const trackerParent = nativeTrack.parentElement;
+      nativeTrack.remove();
+      await waitFor(() => shortcut()?.getClientRects().length, 'show shortcut when native tracker is missing');
+      check(shortcut().href === location.origin + '/marketplace/app/80/' &&
+        shortcut().target === '_blank' && shortcut().rel === 'noopener' &&
+        shortcut().nextElementSibling?.id === 'native-profile', 'shortcut uses the verified portal destination next to the avatar');
+      trackerParent.insertBefore(nativeTrack, shortcut());
+      await waitFor(() => !shortcut(), 'remove the shortcut when the portal restores its tracker');
+      nativeTrack.hidden = true;
+      await waitFor(() => shortcut()?.getClientRects().length, 'show shortcut when native tracker is hidden');
+      nativeTrack.hidden = false;
+      await waitFor(() => !shortcut(), 'remove the shortcut when native tracker is unhidden');
+      settings.click();
+      check(!settingsPane.hidden && clean.getClientRects().length > 0, 'clean header can be undone from visible settings');
+      clean.click();
+      check(!clean.checked && hiddenFromHeader.every(displayed) && !timerHost.hasAttribute('data-betterbitrix-native-header') &&
+        JSON.parse(localStorage.getItem(timerPrefix + 'cleanChatHeader')) === false && trackBackground() === 'rgb(44, 44, 44)',
+        'turning clean header off restores all native controls immediately');
+      clean.click();
+      settings.click();
+      const fakeOtherMenu = document.querySelector('#chat-menu');
+      fakeOtherMenu.id = 'other-portal-menu';
+      await waitFor(()=>!timerHost.hasAttribute('data-betterbitrix-native-header'),'navigate to a non-chat header');
+      check(displayed('air-header-search') && displayed('native-track') && displayed('chat-menu_more_button') && !shortcut(),
+        'non-chat header keeps its search, overflow menu and native tracker');
+      fakeOtherMenu.id = 'chat-menu';
+      await waitFor(()=>timerHost.hasAttribute('data-betterbitrix-native-header') && atNativeHeight(),'return to the chat header');
       check(Math.abs(center() - innerWidth/2) < 1, 'timer starts centered if there is no saved position');
       // Synthetic pointer events do not register an active pointer in Chromium.
       grip.setPointerCapture = () => {};
@@ -298,6 +347,16 @@
         'pointer movement is horizontal only and only release saves it');
       px('pointerup', x + 72, y + 90);
       check(Math.abs(layout().headerX * innerWidth - center()) < 1, 'release stores the horizontal position');
+      key('Home');
+      px('pointerdown', center(), y);
+      px('pointermove', innerWidth, y);
+      px('pointerup', innerWidth, y);
+      const trackerRect = nativeTrack.getBoundingClientRect();
+      check(barBounds().right <= trackerRect.left - 7 &&
+        nativeTrack.contains(document.elementFromPoint(trackerRect.left + trackerRect.width / 2, trackerRect.top + trackerRect.height / 2)),
+        'dragging to the right cannot cover the native time tracker');
+      key('Home');
+      key('ArrowRight');
       check(themeToggle.getAttribute('aria-pressed') === 'false' && themeBackground('header') === 'rgb(255, 255, 255)',
         'the first run preserves the native chat theme');
       themeToggle.click();
@@ -307,6 +366,11 @@
       return;
     }
     const savedPosition = JSON.parse(sessionStorage.getItem(reloadKey));
+    check(clean.checked && hiddenFromHeader.every(id=>!displayed(id)) && displayed('native-profile') &&
+      atNativeHeight(), 'clean header setting and native alignment survive reload');
+
+    check(displayed('native-track') && trackBackground() === 'rgba(0, 0, 0, 0)' &&
+      getComputedStyle(nativeTrack).color === 'rgb(242, 247, 252)', 'the native time tracker uses the dark chat palette after reload');
     check(themeToggle.getAttribute('aria-pressed') === 'true' &&
       themeToggle.querySelector('[data-moon]').hasAttribute('hidden') &&
       !themeToggle.querySelector('[data-sun]').hasAttribute('hidden') &&
@@ -469,16 +533,16 @@
     searchResult.addEventListener('click',()=>searchClicks++);
     searchResult.click();
     check(searchClicks === 1, 'employee result keeps its native click target');
-    const panelBackground = getComputedStyle(timer.querySelector('.bar')).backgroundColor;
+    const panelBackground = getComputedStyle(timer.querySelector('.details')).backgroundColor;
     const primaryButton = timer.querySelector('#primary');
     const wasDisabled = primaryButton.disabled;
     primaryButton.disabled = false;
     const actionBackground = getComputedStyle(primaryButton).backgroundColor;
     primaryButton.disabled = wasDisabled;
     check(panelBackground === themeBackground('header') &&
-      getComputedStyle(timer.querySelector('.details')).backgroundColor === panelBackground &&
-      actionBackground === 'rgb(50, 98, 139)',
-      'toolbar, flyouts and chat header consume the same dark palette');
+      getComputedStyle(bar).backgroundColor === 'rgba(0, 0, 0, 0)' &&
+      actionBackground !== 'rgba(0, 0, 0, 0)',
+      'flyouts keep the dark palette while the toolbar blends into the native header');
     check(getComputedStyle(themeElement('custom-color')).color === 'rgb(226, 125, 82)' &&
       getComputedStyle(themeElement('custom-child')).color === 'rgb(226, 125, 82)' &&
       themeBackground('media') === 'rgba(0, 0, 0, 0)' &&
@@ -515,8 +579,8 @@
       fill('portal-in') === 'rgb(51, 51, 51)' && fill('portal-in-time') === 'rgb(51, 51, 51)' &&
       getComputedStyle(themeElement('portal-in-time')).opacity === '0.5' &&
       foreground('in-text') === 'rgb(51, 51, 51)' &&
-      getComputedStyle(timer.querySelector('.bar')).backgroundColor === 'rgb(16, 46, 85)',
-      'native mode restores the original text and panel styling');
+      getComputedStyle(bar).backgroundColor === 'rgba(0, 0, 0, 0)',
+      'native color mode restores the original text without changing the clean header');
     sessionStorage.removeItem(reloadKey);
     check(Math.abs(center() - savedPosition.center) < 1 && Math.abs(barBounds().top - savedPosition.top) < 1,
       'refresh restores the exact horizontal position without moving the header vertically');
