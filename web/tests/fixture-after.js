@@ -388,6 +388,87 @@
     themeElement('file-item').addEventListener('click',()=>menuClicks++);
     themeElement('file-title').click();
     check(menuClicks === 1, 'file popup preserves native click targets');
+    check(themeBackground('sidebar') === themeBackground('chat') && themeBackground('sidebar-panel') === themeBackground('chat') &&
+      ['sidebar-header','sidebar-card','sidebar-info'].every(id => themeBackground(id) === themeBackground('header')) &&
+      foreground('sidebar-title') === 'rgb(242, 247, 252)' && foreground('sidebar-name') === 'rgb(242, 247, 252)' &&
+      foreground('sidebar-description') === 'rgb(189, 207, 223)' && foreground('sidebar-link') === 'rgb(136, 203, 255)' &&
+      themeBackground('sidebar-count') === 'rgb(36, 55, 74)', 'chat sidebar has the shared dark palette and readable card contents');
+    check(contrast(foreground('sidebar-role'),themeBackground('sidebar-card')) >= 4.5 &&
+      contrast(foreground('sidebar-delete-value'),themeBackground('sidebar-card')) >= 4.5 &&
+      foreground('sidebar-mute') === 'rgb(242, 247, 252)' && foreground('sidebar-delete') === 'rgb(242, 247, 252)' &&
+      themeBackground('sidebar-invite') === 'rgb(36, 55, 74)' &&
+      getComputedStyle(themeElement('sidebar-close')).filter === 'brightness(1.55)',
+      'sidebar status values, action label and close icon regain contrast');
+    const sidePanel = themeElement('sidebar-panel');
+    const closeSidebar = themeElement('sidebar-close');
+    closeSidebar.addEventListener('click',()=>sidePanel.hidden=true,{once:true});
+    closeSidebar.click();
+    check(sidePanel.hidden, 'sidebar close control retains its click behaviour');
+    sidePanel.hidden = false;
+    const secondLevel = document.createElement('div');
+    secondLevel.className = 'bx-im-sidebar-file-panel__container bx-im-sidebar-panel__component';
+    secondLevel.setAttribute('secondlevel','true');
+    secondLevel.style.background = '#fff';
+    secondLevel.innerHTML = '<div class="bx-im-sidebar-header__container">Медиа и файлы</div>' +
+      '<div class="bx-im-elements-tabs__container" style="background:#fff"><div class="bx-im-elements-tabs__item --selected"><span class="bx-im-elements-tabs__item-title" style="color:#333">Медиа</span></div></div>' +
+      '<div class="bx-im-sidebar-media-panel__date-group"><span class="bx-im-sidebar-media-panel__date" style="background:#ccc">Вчера</span></div>' +
+      '<div class="bx-im-elements-media-gallery__item-inner"><img src="/a.png" alt=""></div>';
+    sidePanel.append(secondLevel);
+    const secondBackground = () => getComputedStyle(secondLevel).backgroundColor;
+    check(secondBackground() === themeBackground('chat') &&
+      getComputedStyle(secondLevel.querySelector('.bx-im-sidebar-header__container')).backgroundColor === themeBackground('header') &&
+      getComputedStyle(secondLevel.querySelector('.bx-im-elements-tabs__container')).backgroundColor === themeBackground('header') &&
+      getComputedStyle(secondLevel.querySelector('.bx-im-elements-tabs__item-title')).color === 'rgb(242, 247, 252)' &&
+      getComputedStyle(secondLevel.querySelector('.bx-im-sidebar-media-panel__date')).backgroundColor === 'rgb(36, 55, 74)' &&
+      getComputedStyle(secondLevel.querySelector('.bx-im-sidebar-media-panel__date-group')).backgroundColor === 'rgba(0, 0, 0, 0)' &&
+      getComputedStyle(secondLevel.querySelector('img')).filter === 'none',
+      'media panel and its headers are opaque, without tinting images or the whole date group');
+    const linksLevel = document.createElement('div');
+    linksLevel.className = 'bx-im-sidebar-links-panel__container bx-im-sidebar-panel__component';
+    linksLevel.setAttribute('secondlevel','true');
+    linksLevel.style.background = '#fff';
+    linksLevel.innerHTML = '<div class="bx-im-sidebar-header__container">Ссылки из сообщений</div>' +
+      '<div class="bx-im-sidebar-link-item__container" style="background:#fff"><span class="bx-im-sidebar-link-item__domain" style="color:#333">example.com</span>' +
+      '<a class="bx-im-sidebar-link-item__title" href="https://example.com">Документация</a></div>';
+    sidePanel.append(linksLevel);
+    const linkCard = linksLevel.querySelector('.bx-im-sidebar-link-item__container');
+    const linkCardBackground = () => getComputedStyle(linkCard).backgroundColor;
+    check(getComputedStyle(linksLevel).backgroundColor === themeBackground('chat') &&
+      getComputedStyle(linksLevel.querySelector('.bx-im-sidebar-header__container')).backgroundColor === themeBackground('header') &&
+      linkCardBackground() === themeBackground('header') &&
+      contrast(getComputedStyle(linkCard.querySelector('span')).color,linkCardBackground()) >= 4.5 &&
+      contrast(getComputedStyle(linkCard.querySelector('a')).color,linkCardBackground()) >= 4.5,
+      'links panel hides the previous panel and link cards have sufficient contrast');
+    const searchShell = document.createElement('div');
+    searchShell.className = 'bx-im-scroll-with-gradient__content';
+    searchShell.style.background = '#fff';
+    searchShell.innerHTML = '<div class="bx-im-chat-search__container" style="background:#fff">' +
+      '<div class="bx-im-recent-users-carousel__container bx-im-recent-users-carousel__scope" style="background:#fff">' +
+      '<div class="bx-im-recent-users-carousel__section-title" style="color:#999">Недавние диалоги</div>' +
+      '<div class="bx-im-recent-users-carousel__users-container"><div class="bx-im-search-my-notes__container"><div class="bx-im-search-my-notes__title">Заметки</div></div>' +
+      '<div class="bx-im-carousel-user__container"><img src="/a.png" alt=""><div class="bx-im-carousel-user__title" style="color:#999">Пример</div></div></div></div>' +
+      '<div class="bx-im-chat-search__title" style="color:#999">Недавний поиск</div>' +
+      '<div class="bx-im-search-item__container" role="option" aria-selected="true" style="background:#fff"><div class="bx-im-search-item__content-container">' +
+      '<div class="bx-im-search-item__content_header"><div class="bx-im-chat-title__text" style="color:#f2f7fc">Пример сотрудника</div></div>' +
+      '<div class="bx-im-search-item__item-text" style="color:#999">Должность</div></div></div></div>';
+    themeElement('list').append(searchShell);
+    const results = searchShell.firstElementChild;
+    const searchResult = results.querySelector('.bx-im-search-item__container');
+    const searchBg = node => getComputedStyle(node).backgroundColor;
+    const searchForeground = selector => getComputedStyle(results.querySelector(selector)).webkitTextFillColor;
+    check(searchBg(searchShell) === themeBackground('header') && searchBg(results) === themeBackground('header') &&
+      searchBg(results.querySelector('.bx-im-recent-users-carousel__container')) === 'rgba(0, 0, 0, 0)',
+      'opening employee search retains an opaque dark backdrop with no white results area');
+    check(contrast(searchForeground('.bx-im-chat-title__text'),searchBg(searchResult)) >= 4.5 &&
+      contrast(searchForeground('.bx-im-search-item__item-text'),searchBg(searchResult)) >= 4.5 &&
+      contrast(searchForeground('.bx-im-recent-users-carousel__section-title'),searchBg(results)) >= 4.5 &&
+      contrast(searchForeground('.bx-im-carousel-user__title'),searchBg(results)) >= 4.5 &&
+      getComputedStyle(results.querySelector('img')).filter === 'none',
+      'employee names, job titles and recent-search labels are readable without changing avatars');
+    let searchClicks = 0;
+    searchResult.addEventListener('click',()=>searchClicks++);
+    searchResult.click();
+    check(searchClicks === 1, 'employee result keeps its native click target');
     const panelBackground = getComputedStyle(timer.querySelector('.bar')).backgroundColor;
     const primaryButton = timer.querySelector('#primary');
     const wasDisabled = primaryButton.disabled;
@@ -415,6 +496,13 @@
       themeBackground('header') === 'rgb(255, 255, 255)' && getComputedStyle(themeElement('chat')).backgroundImage !== 'none',
       'sun restores the native chat colours and wallpaper immediately');
     await waitFor(() => root.adoptedStyleSheets.length === 1, 'editor follows the system again in native mode');
+    check(searchBg(searchShell) === 'rgb(255, 255, 255)' && searchBg(results) === 'rgb(255, 255, 255)' &&
+      searchForeground('.bx-im-search-item__item-text') === 'rgb(153, 153, 153)',
+      'sun restores the native employee search appearance');
+    check(themeBackground('sidebar') === 'rgb(239, 247, 250)' && themeBackground('sidebar-header') === 'rgb(255, 255, 255)' &&
+      foreground('sidebar-title') === 'rgb(83, 98, 115)' && getComputedStyle(secondLevel).backgroundColor === 'rgb(255, 255, 255)' &&
+      linkCardBackground() === 'rgb(255, 255, 255)',
+      'sun restores the native sidebar and media panels');
     check([upload,smiles,themeElement('file-popup'),themeElement('upload-field'),themeElement('unrelated-popup')]
       .every(node => getComputedStyle(node).backgroundColor === 'rgb(255, 255, 255)') &&
       foreground('file-title') === 'rgb(51, 51, 51)', 'sun restores the native popup surfaces and colors');

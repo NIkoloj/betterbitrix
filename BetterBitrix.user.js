@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterBitrix
 // @namespace    local.bitrix-eight-hours
-// @version      2.4.16
+// @version      2.4.17
 // @description  Рабочий таймер, созвоны и визуальный редактор сообщений Bitrix.
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @supportURL   https://github.com/NIkoloj/betterbitrix/issues
@@ -1033,6 +1033,109 @@
           content:'';position:absolute;inset:50% auto auto 50%;width:9px;height:9px;
           border:solid currentColor;border-width:0 2px 2px 0;
           transform:translate(-50%,-68%) rotate(45deg);pointer-events:none;
+        }
+        /* The employee search replaces the recent list with its own native surface. */
+        [data-betterbitrix-chat-theme="dark"] :is(.bx-im-chat-search__container,.bx-im-scroll-with-gradient__content:has(> .bx-im-chat-search__container)) {
+          background:var(--bb-chat-panel)!important;border-color:var(--bb-chat-border)!important;
+          color:var(--bb-chat-text);color-scheme:dark;
+          scrollbar-color:var(--bb-chat-border) var(--bb-chat-panel);
+          --im-scroll-with-gradient__background-color:var(--bb-chat-panel);
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-chat-search__container :is(.bx-im-recent-users-carousel__container,.bx-im-recent-users-carousel__users-container,.bx-im-search-item__container,.bx-im-search-item__content-container,.bx-im-search-my-notes__container,.bx-im-carousel-user__container) {
+          background-color:transparent!important;border-color:var(--bb-chat-border)!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-chat-search__container :is(.bx-im-recent-users-carousel__section-title,.bx-im-chat-search__title,.bx-im-search-item__item-text) {
+          color:var(--bb-chat-muted)!important;-webkit-text-fill-color:currentColor!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-chat-search__container :is(.bx-im-search-my-notes__title,.bx-im-carousel-user__title,.bx-im-search-item__content_header,.bx-im-chat-title__text) {
+          color:var(--bb-chat-text)!important;-webkit-text-fill-color:currentColor!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-chat-search__container :is(.bx-im-search-item__container,.bx-im-carousel-user__container,.bx-im-search-my-notes__container):is(:hover,:focus-visible,:focus-within) {
+          background-color:var(--bb-chat-hover)!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-chat-search__container .bx-im-search-item__container:is(.--selected,.--active,[aria-selected="true"]) {
+          background-color:var(--bb-chat-selected)!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-chat-search__container :is(mark,.bx-im-search-item__highlight) {
+          background-color:var(--bb-chat-raised)!important;color:var(--bb-chat-link)!important;
+          -webkit-text-fill-color:currentColor!important;
+        }
+        /* Detail panels slide over the main panel and must keep an opaque backdrop. */
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container {
+          background:var(--bb-chat-bg)!important;border-color:var(--bb-chat-border)!important;
+          color:var(--bb-chat-text);color-scheme:dark;
+          scrollbar-color:var(--bb-chat-border) var(--bb-chat-bg);
+          --ui-icon-set__icon-color:var(--bb-chat-muted);
+          --im-sidebar__background-color:var(--bb-chat-bg);
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container :is(.bx-im-sidebar-panel__container,.bx-im-sidebar-panel__component,.bx-im-sidebar-main-panel__blocks,[secondlevel="true"]) {
+          background:var(--bb-chat-bg)!important;border-color:var(--bb-chat-border)!important;
+          color:var(--bb-chat-text);
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container :is(.bx-im-sidebar-header__container,.bx-im-sidebar-main-panel__block,.bx-im-elements-tabs__container,[class*="bx-im-sidebar-"][class*="__header-container"],[class*="bx-im-sidebar-"][class*="__header_container"]) {
+          background-color:var(--bb-chat-panel)!important;border-color:var(--bb-chat-border)!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container :where([class*="bx-im-sidebar-"]:is([class$="__title"],[class$="__title-text"],[class$="__text"],[class$="__file-name"])) {
+          color:var(--bb-chat-text)!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container :is(.bx-im-sidebar-header__title,.bx-im-chat-title__text,.bx-im-sidebar-chat-description__text,.bx-im-sidebar-file-preview__title-text,.bx-im-sidebar-file-preview-item__text,.bx-im-sidebar-mute-chat__title-text,.bx-im-sidebar-auto-delete__title-text,.bx-im-sidebar-chat-shared__title-text,.bx-im-sidebar-detail-empty-state__text) {
+          color:var(--bb-chat-text)!important;-webkit-text-fill-color:currentColor!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container :is(.bx-im-sidebar-notes-preview__description,.bx-im-sidebar-main-preview-personal-chat__user-position,.bx-im-sidebar-auto-delete__title,[class*="bx-im-sidebar-"][class*="__description"],[class*="bx-im-sidebar-"][class*="__subtitle"],[class*="bx-im-sidebar-"][class*="__size"],.bx-im-elements-tabs__item-title) {
+          color:var(--bb-chat-muted)!important;-webkit-text-fill-color:currentColor!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container .bx-im-sidebar-auto-delete__title > :not(.bx-im-sidebar-auto-delete__title-text):not([class*="__icon"]) {
+          color:var(--bb-chat-muted)!important;-webkit-text-fill-color:currentColor!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container .bx-im-sidebar-main-preview-personal-chat__invite-button-container {
+          background-color:var(--bb-chat-raised)!important;border-color:var(--bb-chat-border)!important;color:var(--bb-chat-link)!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container .bx-im-sidebar-main-preview-personal-chat__invite-button-container :is(.bx-im-button__text,.bx-im-button__icon) {
+          color:var(--bb-chat-link)!important;-webkit-text-fill-color:currentColor!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container :is(a,.bx-im-sidebar-chat-favourites__title-text,.bx-im-sidebar-chat-links__title-text) {
+          color:var(--bb-chat-link)!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container :is(.bx-im-sidebar-chat-favourites__counter-container,.bx-im-sidebar-chat-links__counter-container,[class*="bx-im-"][class$="__date-label"],[class*="bx-im-"][class$="__date-title"],[class*="bx-im-sidebar-"][class$="__date"]) {
+          background-color:var(--bb-chat-raised)!important;color:var(--bb-chat-muted)!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container :is(.bx-im-sidebar-chat-favourites__counter,.bx-im-sidebar-chat-links__counter) {
+          background-color:var(--bb-chat-raised)!important;
+          color:var(--bb-chat-text)!important;-webkit-text-fill-color:currentColor!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container :is(.bx-im-sidebar-header__cross-icon,.bx-im-sidebar-header__context-menu-icon,.bx-im-sidebar__forward-icon,.bx-im-sidebar-chat-shared__arrow,[class*="bx-im-sidebar-"][class*="__search-icon"],[class*="bx-im-sidebar-"][class*="__back-icon"],.bx-im-sidebar-header__container [class*="__icon"]) {
+          color:var(--bb-chat-muted)!important;
+          --ui-icon-set__icon-color:var(--bb-chat-muted);
+          opacity:1!important;filter:brightness(1.55);
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container :is(.bx-im-sidebar-file-preview-item__preview-box,.bx-im-elements-media-gallery__item-inner,.bx-im-sidebar-detail-empty-state__icon) {
+          background-color:var(--bb-chat-raised)!important;border-color:var(--bb-chat-border)!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container :is([class*="bx-im-sidebar-link-item__"],[class*="bx-im-sidebar-links-item__"],[class*="bx-im-sidebar-link-preview__"],[class*="bx-im-elements-link-preview__"]):is([class*="__container"],[class*="__content"],[class*="__card"]) {
+          background-color:var(--bb-chat-panel)!important;border-color:var(--bb-chat-border)!important;
+          color:var(--bb-chat-text)!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container :is([class*="bx-im-sidebar-link-item__"],[class*="bx-im-sidebar-links-item__"],[class*="bx-im-sidebar-link-preview__"],[class*="bx-im-elements-link-preview__"]):is([class*="__domain"],[class*="__description"],[class*="__author"]) {
+          color:var(--bb-chat-muted)!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container :is([class*="bx-im-sidebar-link-item__"],[class*="bx-im-sidebar-links-item__"],[class*="bx-im-sidebar-link-preview__"],[class*="bx-im-elements-link-preview__"]):is([class*="__title"],[class*="__url"]) {
+          color:var(--bb-chat-link)!important;-webkit-text-fill-color:currentColor!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container .bx-im-elements-tabs__item:is(.--selected,[aria-selected="true"]) :is(.bx-im-elements-tabs__item-title,.bx-im-elements-tabs__item-text) {
+          color:var(--bb-chat-text)!important;-webkit-text-fill-color:currentColor!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container .bx-im-elements-tabs__highlight {
+          background-color:var(--bb-chat-link)!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+          background-color:var(--bb-chat-raised)!important;border-color:var(--bb-chat-border)!important;
+          color:var(--bb-chat-text)!important;caret-color:var(--bb-chat-link);
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container input::placeholder {
+          color:var(--bb-chat-muted)!important;opacity:1;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-sidebar__container :is(.bx-im-sidebar-chat-favourites__container,.bx-im-sidebar-chat-links__container,.bx-im-sidebar-file-preview__header_container):is(:hover,:focus-within) {
+          background-color:var(--bb-chat-hover)!important;
         }
         /* The native popups are mounted beside, not inside, the chat. */
         [data-betterbitrix-chat-theme="dark"] :is(#im-chat-upload-preview-popup,#im-smiles-popup,.popup-window.bx-im-messenger__scope:has(.bx-im-file-menu__scope)) {
