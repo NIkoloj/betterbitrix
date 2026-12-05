@@ -36,3 +36,14 @@ test('the Portable generator still takes only the shared timer and calendar core
   assert.ok(userscript.indexOf(boundary) < userscript.indexOf('BEGIN GENERATED CHAT EDITOR'));
   assert.doesNotMatch(read('windows/companion/BetterBitrixPortable.user.js'), /BEGIN GENERATED CHAT EDITOR|betterbitrix-editor-drafts/);
 });
+
+
+test('the Pages Portable link matches the Windows release guide and package version', () => {
+  const page = read('index.html');
+  const guide = read('windows/README.md');
+  const version = /<Version>([\d.]+)<\/Version>/.exec(read('windows/Directory.Build.props'))?.[1];
+  const download = /\[Скачать ZIP\]\((https:\/\/github\.com\/NIkoloj\/betterbitrix\/releases\/download\/[^)]+\.zip)\)/.exec(guide)?.[1];
+  assert.ok(version);
+  assert.ok(download?.endsWith('/BetterBitrixPortable-' + version + '-win-x64.zip'));
+  assert.ok(page.includes('href="' + download + '">Скачать приложение Windows ' + version + '</a>'));
+});
