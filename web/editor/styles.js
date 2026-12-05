@@ -67,6 +67,15 @@
     button.clear-editor { margin-inline-start: auto; padding: 5px 8px; background: transparent; border-color: transparent; font-size: 13px; }
     .toolbar .group + .group { border-left: 1px solid #e6e9f2; padding-left: 8px; }
     .toolbar .icon { min-width: 33px; padding: 5px 7px; }
+    .work-emoji-bar { padding: 8px 20px; background: #f9faff; border-bottom: 1px solid #e6e9f2; }
+    .work-emoji-bar input { width: min(320px, 100%); }
+    .work-emoji-grid {
+      display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px;
+      max-height: min(112px, 23vh); overflow: auto; overscroll-behavior: contain;
+    }
+    .work-emoji-tile { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; }
+    .work-emoji-glyph { font: 17px/1.2 "Segoe UI Emoji", "Apple Color Emoji", sans-serif; }
+    .work-picker-icon, .canvas img.work-inline-icon { width: 20px; height: 20px; object-fit: contain; display: inline-block; vertical-align: middle; }
     .style-menu { position: relative; }
     .style-menu summary {
       padding: 5px 9px; border: 1px solid #dfe3ef; border-radius: 7px; background: #fff; cursor: pointer;
@@ -206,7 +215,7 @@
       :host { color-scheme: dark; color: #e6e9f4; }
       dialog, .inline-form, .editor-chrome { background: #242a3b; border-color: #3b445c; }
       header, footer, .toolbar, button, input, select { background: #1d2332; border-color: #404966; }
-      .style-menu summary, .style-options, .settings-panel, .draft-picker summary, .draft-list {
+      .work-emoji-bar, .style-menu summary, .style-options, .settings-panel, .draft-picker summary, .draft-list {
         background: #1d2332; border-color: #404966;
       }
       .manual-sizes { border-color: #404966; }

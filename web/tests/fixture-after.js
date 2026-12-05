@@ -845,7 +845,53 @@
     check(!modal.open && sends === 1 && native.value === 'Отправка вручную',
       'a disabled native button is left for manual send');
 
-    await checkChatImageViewer();
+    component.props.dialogId = 'chat516';
+    native.value = '';
+    await open();
+    const launchRoot = document.querySelector('[data-betterbitrix-editor="launch"]').shadowRoot;
+    check(launchRoot.querySelectorAll('button').length === 1 && !root.querySelector('[data-action=media-library]'),
+      'the stable toolbar keeps only the native editor icon, without a sticker or GIF picker');
+    setSource('До  после');
+    select(textIn(canvas, 'До  после'), 3);
+    const beforeWork = requests.length;
+    const workBar = root.querySelector('#editor-work-emoji');
+    const workToggle = root.querySelector('[data-action=work-emoji]');
+    act('work-emoji');
+    check(!workBar.hidden && workToggle.getAttribute('aria-expanded') === 'true' &&
+      workBar.querySelectorAll('[data-emoji]').length === 14, 'editor-only work picker opens with 14 choices');
+    const filter = workBar.querySelector('input[type=search]');
+    filter.value = 'джира';
+    filter.dispatchEvent(new Event('input', { bubbles: true }));
+    check(workBar.querySelectorAll('[data-emoji]').length === 1 && workBar.querySelector('[data-emoji=jira] img'),
+      'Cyrillic search locates real Jira logo');
+    filter.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    check(workBar.hidden && modal.open && root.activeElement === workToggle, 'Escape closes the picker without closing the editor');
+    act('work-emoji');
+    workBar.querySelector('[data-emoji=jira]').click();
+    const jira = 'https://jira.atlassian.com/images/64jira.png';
+    const miro = 'https://framerusercontent.com/images/6FBG66PBxjV2QFaDfIdUi5mi9A.png';
+    const expected = 'До [icon=' + jira + ' size=20] Jira после';
+    check(workBar.hidden && canvas.querySelector('img.work-inline-icon')?.getAttribute('src') === jira &&
+      !canvas.querySelector('.media-row') && read() === expected && requests.length === beforeWork && !native.value,
+      'inserts Jira inline with its readable name; never sends or attaches');
+    act('undo');
+    check(read() === 'До  после', 'undo restores the exact earlier draft');
+    act('redo');
+    check(read() === expected && canvas.querySelector('img.work-inline-icon'), 'redo and BBCode round-trip restore the inline icon');
+    act('preview');
+    check(preview.querySelector('img.work-inline-icon')?.getAttribute('src') === jira, 'preview renders the same brand icon');
+    setSource('Задача: ' + '[icon=' + miro + ' size=20] Miro');
+    check(canvas.querySelector('img.work-inline-icon')?.getAttribute('src') === miro, 'Miro PNG renders inline in the same format');
+    const previous = 'Задача: [icon=' + miro + ' size=20] Miro';
+    act('work-emoji');
+    workBar.querySelector('[data-emoji=call]').click();
+    check(read().includes('📞') && read().includes(previous), 'call emoji is ordinary Unicode alongside the Miro icon');
+    setSource(previous);
+    act('apply');
+    check(!modal.open && native.value === previous && sends === 1 && requests.length === beforeWork,
+      'handoff uses native Bitrix BBCode and sends nothing by itself');
+
+        await checkChatImageViewer();
     document.querySelector('#result').textContent = 'PASS\n' + pass.join('\n');
   } catch (error) {
     document.querySelector('#result').textContent = 'FAIL\n' + error.stack + '\n' + canvas.innerHTML + '\n' + pass.join('\n');

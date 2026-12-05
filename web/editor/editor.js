@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const { core, disk, composer, settings, examples, sheet } = editorModules;
+  const { core, disk, composer, settings, examples, workEmoji, sheet } = editorModules;
   const origin = location.origin;
   const mounts = new Map();
   const memory = new Map();
@@ -104,11 +104,21 @@
   const colorToggle = button('Цвет', 'palette');
   const secondary = group(button('Ссылка', 'link'), button('Цитата', 'quote'), button('• Список', 'bullet'), button('1. Список', 'number'), button('―', 'separator', 'icon', 'Разделитель'));
   secondary.classList.add('secondary');
+  const workToggle = button('Рабочие эмодзи', 'work-emoji');
+  workToggle.setAttribute('aria-controls', 'editor-work-emoji');
+  workToggle.setAttribute('aria-expanded', 'false');
+  const workBar = element('section', { id: 'editor-work-emoji', className: 'work-emoji-bar', hidden: true });
+  workBar.setAttribute('aria-label', 'Рабочие эмодзи');
+  const workFilter = field('input', 'Поиск рабочих эмодзи', {
+    type: 'search', placeholder: 'Jira, созвон, дедлайн…', maxLength: 80, autocomplete: 'off'
+  });
+  const workGrid = element('div', { className: 'work-emoji-grid' });
+  workBar.append(workFilter, workGrid);
   toolbar.append(
     group(button('↶', 'undo', 'icon', 'Отменить'), button('↷', 'redo', 'icon', 'Повторить')),
     group(styleMenu, ...styles.map(([label, action, title]) => button(label, action, `icon ${action}`, title)), colorToggle),
     secondary,
-    group(button('Изображения', 'media'), accent, extras)
+    group(button('Изображения', 'media'), workToggle, accent, extras)
   );
   const paletteBar = element('div', { className: 'inline-form palette', hidden: true });
   for (const { title, color } of core.palette) {
@@ -170,7 +180,7 @@
   previewArea.append(preview, element('p', { className: 'preview-note', textContent: 'Приблизительный вид. Размер превью и перенос изображений зависят от клиента Битрикс24.' }));
   workspace.append(canvas, source, previewArea);
   const editorChrome = element('div', { className: 'editor-chrome' });
-  editorChrome.append(nav, toolbar, paletteBar, urlBar);
+  editorChrome.append(nav, toolbar, workBar, paletteBar, urlBar);
   center.append(diskBar, settingsPanel, workspace);
 
   const footer = element('footer');
@@ -267,6 +277,57 @@
     return wrapper;
   }
 
+  function workLogo(item, inline = false) {
+    const icon = element('img', { alt: '', draggable: false, decoding: 'async', referrerPolicy: 'no-referrer',
+      className: inline ? 'work-inline-icon' : 'work-picker-icon', src: item.url });
+    if (inline) icon.dataset.workIcon = item.code;
+    return icon;
+  }
+
+  function renderWorkChoices() {
+    const choices = workEmoji.search(workFilter.value).map(item => {
+      const tile = button('', 'insert-work-emoji', 'work-emoji-tile', item.title);
+      tile.dataset.emoji = item.id;
+      const symbol = item.url ? workLogo(item) : element('span', { className: 'work-emoji-glyph', textContent: item.emoji });
+      symbol.setAttribute('aria-hidden', 'true');
+      tile.append(symbol, element('span', { textContent: item.title }));
+      return tile;
+    });
+    workGrid.replaceChildren(...(choices.length ? choices : [element('span', { textContent: 'Ничего не найдено.' })]));
+  }
+
+  function closeWork(focus = false) {
+    if (workBar.hidden) return;
+    workBar.hidden = true;
+    workToggle.setAttribute('aria-expanded', 'false');
+    workGrid.replaceChildren();
+    if (focus) workToggle.focus({ preventScroll: true });
+  }
+
+  function insertWork(item) {
+    if (!item || workBar.hidden || !state?.ready || state.transferring || state.mode !== 'visual') return;
+    if (location.href !== state.location || composer.account(window) !== state.account ||
+      composer.context(window, state.native) !== state.key || !composer.composers(document).includes(state.native)) {
+      closeWork();
+      say('Диалог изменился. Откройте редактор снова.', true);
+      return;
+    }
+    const range = restoreSelection();
+    state.history.stopGrouping();
+    let inserted;
+    if (item.url && !range.startContainer.parentElement?.closest('code')) {
+      const frag = document.createDocumentFragment();
+      frag.append(workLogo(item, true), document.createTextNode(' ' + item.title));
+      inserted = insertFragment(frag, range);
+    } else {
+      inserted = document.execCommand('insertText', false, item.emoji || item.title);
+    }
+    state.history.stopGrouping();
+    if (!inserted) { say('Не удалось вставить эмодзи.', true); return; }
+    closeWork();
+    say('Эмодзи вставлено в черновик.');
+  }
+
   function render(text, editable) {
     const fragment = document.createDocumentFragment();
     if (!text) return fragment;
@@ -288,7 +349,9 @@
       const block = element('div', { className: line.quote ? 'quote' : '' });
       if (line.quote) block.dataset.quote = 'true';
       for (const { text: part, marks } of line.parts) {
-        let node = document.createTextNode(part);
+        let node = document.createDocumentFragment();
+        const content = marks.some(mark => mark.tag === 'code') ? [part] : workEmoji.splitInline(part);
+        node.append(...content.map(bit => typeof bit === 'string' ? document.createTextNode(bit) : workLogo(bit, true)));
         for (const { tag, value } of [...marks].reverse()) {
           const wrapper = element(({ b: 'b', i: 'i', u: 'u', s: 's', url: 'a', code: 'code' })[tag] ?? 'span');
           if (tag === 'size') wrapper.style.fontSize = value + 'px';
@@ -494,6 +557,7 @@
     const text = value();
     state.history.stopGrouping();
     state.mode = name;
+    closeWork();
     canvas.hidden = name !== 'visual';
     toolbar.hidden = name !== 'visual';
     source.hidden = name !== 'source';
@@ -721,6 +785,7 @@
     save();
     for (const local of state.files.values()) URL.revokeObjectURL(local.objectUrl);
     const focus = applied ? state.native : state.launch;
+    closeWork();
     state = null;
     draftPicker.open = false;
     dialog.close();
@@ -939,7 +1004,7 @@
     const lines = before.split('\n');
     const display = atNewLine ? '' : lines.at(-1);
     const [{ parts }] = core.inlineLines(display, origin, state.known);
-    return { line: lines.length - 1 + (atNewLine ? 1 : 0), offset: parts.reduce((total, part) => total + part.text.length, 0) };
+    return { line: lines.length - 1 + (atNewLine ? 1 : 0), offset: parts.reduce((total, part) => total + workEmoji.plainPart(part).length, 0) };
   }
 
   function lineAction(action) {
@@ -1039,7 +1104,7 @@
     const raw = lines[index];
     if (!raw || core.mediaLine(raw, origin, state.known)) return;
     const [row] = core.inlineLines(raw, origin);
-    const display = row.parts.map(part => part.text).join('');
+    const display = row.parts.map(workEmoji.plainPart).join('');
     if (offset < display.length) return;
     const list = /^( *)([•□✓]|\d+\.) +/.exec(display);
     if (!row.quote && !list && !row.parts.some(part => part.marks.length)) return;
@@ -1266,6 +1331,7 @@
   dialog.addEventListener('click', event => {
     if (!styleMenu.contains(event.target)) styleMenu.open = false;
     if (!draftPicker.contains(event.target)) draftPicker.open = false;
+    if (!workBar.contains(event.target) && !workToggle.contains(event.target)) closeWork();
     const control = event.target.closest('button[data-action]');
     if (!control || !state?.ready) return;
     const action = control.dataset.action;
@@ -1308,6 +1374,21 @@
       case 'wide': case 'narrow': preview.toggleAttribute('data-narrow', action === 'narrow'); mode('preview'); break;
       case 'quote': case 'bullet': case 'number': case 'separator': lineAction(action); break;
       case 'link': case 'media': showUrl(action); break;
+      case 'work-emoji':
+        if (!workBar.hidden) { closeWork(); break; }
+        if (state.transferring || state.mode !== 'visual') break;
+        closeUrl();
+        paletteBar.hidden = true;
+        colorToggle.setAttribute('aria-expanded', 'false');
+        workFilter.value = '';
+        renderWorkChoices();
+        workBar.hidden = false;
+        workToggle.setAttribute('aria-expanded', 'true');
+        workFilter.focus({ preventScroll: true });
+        break;
+      case 'insert-work-emoji':
+        insertWork(workEmoji.items.find(item => item.id === control.dataset.emoji));
+        break;
       case 'resolve': showUrl(action, control.dataset.id); break;
       case 'disk-attachment': {
         const id = control.dataset.id;
@@ -1396,13 +1477,23 @@
   });
   toolbar.addEventListener('mousedown', event => { if (event.target.closest('button')) event.preventDefault(); });
   dialog.addEventListener('pointerdown', rememberSelection);
+  workFilter.addEventListener('input', renderWorkChoices);
+  workBar.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeWork(true);
+    }
+  });
   document.addEventListener('selectionchange', rememberSelection);
   for (const type of ['keydown', 'keyup', 'input', 'paste', 'drop']) {
     dialog.addEventListener(type, event => event.stopPropagation());
   }
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
-    if (draftPicker.open) {
+    if (!workBar.hidden) {
+      closeWork(true);
+    } else if (draftPicker.open) {
       draftPicker.open = false;
       draftSummary.focus();
     } else if (state.transferring) say('Дождитесь переноса текста.');

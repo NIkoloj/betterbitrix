@@ -201,6 +201,11 @@
         return;
       }
       if (node.nodeType !== 1) return;
+      if (node.tagName === 'IMG' && node.dataset.workIcon) {
+        const image = parseIcon(node.dataset.workIcon, origin);
+        if (image && image.url === node.getAttribute('src')) add(mediaSource([image]), marks);
+        return;
+      }
       if (/^[1-9]\d{0,14}$/.test(node.dataset.diskAttachment ?? '')) {
         if (blockEnd || current().length) next();
         add(`[disk=${node.dataset.diskAttachment}]`, []);
