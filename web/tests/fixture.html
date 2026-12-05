@@ -19,6 +19,9 @@
   .app__header .air-header__personal-info { display:flex;align-items:center;gap:8px; }
   .app__header .air-header__user-profile { width:32px;height:32px; }
   .bx-im-textarea__bottom { display: flex; align-items: center; gap: 8px; }
+  .bx-im-message-command {color:#00609e;border-bottom:1px dotted #00609e;cursor:pointer}
+  .bx-im-message-command-data {display:none}
+  .bx-im-message-content-code {color:#273959;background:#eff3f9;border:1px solid #c7d7e8}
 </style>
 <header class="app__header"><div class="air-header" id="header">
   <div class="air-header__menu" id="air-header-menu">
@@ -126,7 +129,12 @@
   </div>
   <div class="bx-im-message-base__wrap bx-im-message-base__scope --self">
     <div class="bx-im-message-base__body" id="theme-outgoing" style="background:#e9fecb"><div class="bx-im-message-default__content" id="theme-out-text" style="color:#333">Ответ <a href="#">ссылка</a></div><span class="bx-im-message-base__date" id="theme-out-time">18:35</span>
-      <div class="bx-im-message-default-content__text" id="theme-portal-out">Своё сообщение <a href="#" id="theme-portal-link">ссылка</a></div>
+      <div class="bx-im-message-default-content__text" id="theme-portal-out">Своё сообщение <a href="#" id="theme-portal-link">ссылка</a> <a href="#sample-message" id="theme-portal-rich-link" style="color:#00609e;text-decoration-color:#00609e"><strong style="-webkit-text-fill-color:#00609e" id="theme-portal-rich-link-label">Материалы</strong></a> <span class="bx-im-mention" data-type="send" id="theme-portal-action-link" style="color:#0862a0;border-bottom:1px dotted #0862a0"><span id="theme-portal-action-link-label">Задать вопрос</span></span></div>
+      <div class="bx-im-message-default-content__text">
+        <span class="bx-im-message-command-wrap"><span class="bx-im-message-command" data-entity="put" id="theme-native-put">✓ Ознакомился</span><span class="bx-im-message-command-data" id="theme-native-put-data">Ознакомился, вопросов нет.</span></span>
+        <span class="bx-im-message-command" data-entity="send" id="theme-native-send">Поблагодарить</span>
+      </div>
+      <div class="bx-im-message-content-code" id="theme-native-code">Project/Environment/Materials</div>
       <div class="bx-im-message-status__date" id="theme-portal-out-time">18:35</div>
       <div class="bx-im-message-quote__container" id="theme-out-quote" style="background:#fff">
         <div class="bx-im-message-quote__title" id="theme-quote-author">Автор</div>

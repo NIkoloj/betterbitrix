@@ -470,6 +470,36 @@
       'real on-premises Bitrix text and timestamps use readable colours');
     check(fill('portal-rich') === 'rgb(226, 125, 82)' && fill('portal-link') === 'rgb(136, 203, 255)',
       'real on-premises Bitrix keeps deliberate BBCode colors and a readable link');
+    const messageLinks = ['portal-link','portal-rich-link','portal-action-link'];
+    for (const id of messageLinks) {
+      const css = getComputedStyle(themeElement(id));
+      check(css.color === 'rgb(136, 203, 255)' && css.webkitTextFillColor === css.color &&
+        css.textDecorationLine.includes('underline') && css.textDecorationColor === css.color &&
+        contrast(css.color, themeBackground('outgoing')) >= 4.5,
+        'dark theme keeps clear text and underline for ' + id, css.color + ' / ' + css.textDecorationColor);
+    }
+    check(fill('portal-rich-link-label') === 'rgb(136, 203, 255)' && fill('portal-action-link-label') === 'rgb(136, 203, 255)' &&
+      themeElement('portal-rich-link').getAttribute('href') === '#sample-message' &&
+      themeElement('portal-action-link').dataset.type === 'send',
+      'rich hyperlinks and native quick answers retain their markup and actions');
+    const nativeActions = ['put','send'];
+    const actionClicks = [];
+    for (const action of nativeActions) {
+      const id = 'native-' + action, command = themeElement(id), css = getComputedStyle(command);
+      command.addEventListener('click', event => actionClicks.push(event.currentTarget.dataset.entity), { once:true });
+      command.click();
+      check(css.color === 'rgb(136, 203, 255)' && css.webkitTextFillColor === css.color &&
+        css.textDecorationLine.includes('underline') && css.textDecorationColor === css.color &&
+        contrast(css.color, themeBackground('outgoing')) >= 4.5,
+        'native BBCode action ' + action + ' has readable text and a visible underline');
+    }
+    check(actionClicks.join(',') === 'put,send' && themeElement('native-put-data').textContent === 'Ознакомился, вопросов нет.' &&
+      getComputedStyle(themeElement('native-put-data')).display === 'none',
+      'BBCode keeps native handlers and its hidden stored text untouched');
+    check(themeElement('native-code').textContent === 'Project/Environment/Materials' &&
+      themeBackground('native-code') === 'rgb(14, 22, 33)' &&
+      contrast(fill('native-code'), themeBackground('native-code')) >= 7,
+      'native code blocks use a readable dark surface without altering the code');
     const lateTime = document.createElement('div');
     lateTime.className = 'bx-im-message-status__date';
     lateTime.textContent = '18:36';
@@ -627,6 +657,13 @@
     check(themeToggle.getAttribute('aria-pressed') === 'false' && JSON.parse(localStorage.getItem(themeKey)) === 'native' &&
       themeBackground('header') === 'rgb(255, 255, 255)' && getComputedStyle(themeElement('chat')).backgroundImage !== 'none',
       'sun restores the native chat colours and wallpaper immediately');
+    check(foreground('portal-rich-link') === 'rgb(0, 96, 158)' &&
+      getComputedStyle(themeElement('portal-action-link')).borderBottomColor === 'rgb(8, 98, 160)',
+      'switching back restores the original rich link and native dotted action style');
+    check(foreground('native-put') === 'rgb(0, 96, 158)' &&
+      foreground('native-send') === 'rgb(0, 96, 158)' &&
+      themeBackground('native-code') === 'rgb(239, 243, 249)',
+      'light theme restores native BBCode action and code styles');
     await waitFor(() => root.adoptedStyleSheets.length === 1, 'editor follows the system again in native mode');
     check(searchBg(searchShell) === 'rgb(255, 255, 255)' && searchBg(results) === 'rgb(255, 255, 255)' &&
       searchForeground('.bx-im-search-item__item-text') === 'rgb(153, 153, 153)',

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterBitrix
 // @namespace    local.bitrix-eight-hours
-// @version      2.4.19
+// @version      2.4.20
 // @description  Рабочий таймер, созвоны и визуальный редактор сообщений Bitrix.
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @supportURL   https://github.com/NIkoloj/betterbitrix/issues
@@ -984,8 +984,36 @@
         [data-betterbitrix-chat-theme="dark"] .bx-im-message-default-content__text :where(p,div,span,b,strong,i,em,s,u,ul,ol,li,blockquote,code,pre,font,a) {
           -webkit-text-fill-color:currentColor;
         }
-        [data-betterbitrix-chat-theme="dark"] :is(.bx-im-message-default__content,.bx-im-message-default-content__text) a:not([style*="color:" i],[color]) {
+        /* Native message links and BBCode actions may use their own inline
+           foreground or dotted border, including colors meant for light mode. */
+        [data-betterbitrix-chat-theme="dark"] :is(.bx-im-message-default__content,.bx-im-message-default__text,.bx-im-message-base__text,.bx-im-message-default-content__text) :is(a,.bx-im-mention,[role="link"]) {
           color:var(--bb-chat-link)!important;
+          -webkit-text-fill-color:currentColor!important;
+          text-decoration-line:underline!important;
+          text-decoration-color:currentColor!important;
+          text-underline-offset:.18em;
+          border-bottom-color:transparent!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] :is(.bx-im-message-default__content,.bx-im-message-default__text,.bx-im-message-base__text,.bx-im-message-default-content__text) :is(.bx-im-mention,[role="link"]) {
+          text-decoration-style:dotted;
+        }
+        [data-betterbitrix-chat-theme="dark"] :is(.bx-im-message-default__content,.bx-im-message-default__text,.bx-im-message-base__text,.bx-im-message-default-content__text) :is(a,.bx-im-mention,[role="link"]) :where(span,b,strong,i,em,s,u,font) {
+          color:inherit!important;
+          -webkit-text-fill-color:currentColor!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] :is(.bx-im-message-base__body,.bx-im-message-default-content__text) .bx-im-message-command:is([data-entity="put"],[data-entity="send"]) {
+          color:var(--bb-chat-link)!important;
+          -webkit-text-fill-color:currentColor!important;
+          text-decoration:underline dotted currentColor!important;
+          text-underline-offset:.18em;
+          border-bottom-color:transparent!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] :is(.bx-im-message-base__body,.bx-im-message-default-content__text) .bx-im-message-content-code {
+          color:var(--bb-chat-text)!important;
+          -webkit-text-fill-color:currentColor!important;
+          background-color:var(--bb-chat-bg)!important;
+          background-image:none!important;
+          border-color:var(--bb-chat-border)!important;
         }
         [data-betterbitrix-chat-theme="dark"] :is(.bx-im-message-base__date,.bx-im-message-base__date-text,.bx-im-message-base__time,.bx-im-message-base__status,.bx-im-message-default__date,.bx-im-message-default__time) {
           color:var(--bb-chat-muted)!important;
