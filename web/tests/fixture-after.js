@@ -289,6 +289,63 @@
       const bounds = barBounds();
       return Math.abs((header.top + header.bottom - bounds.top - bounds.bottom)/2) < 1;
     };
+    const compactAttr = '[data-betterbitrix-chat-list-toggle]';
+    const compactList = document.getElementById('compact-test-list');
+    await waitFor(() => compactList.querySelector(compactAttr), 'compact chat list button');
+    const compactToggle = compactList.querySelector(compactAttr);
+    const compactWidth = () => compactList.getBoundingClientRect().width;
+    const compactChat = document.getElementById('compact-test-chat');
+    const compactWorkarea = document.getElementById('compact-test-workarea');
+    const widthOf = id => document.getElementById('compact-test-' + id).getBoundingClientRect().width;
+    const chatFillsWorkarea = () => {
+      const area = compactWorkarea.getBoundingClientRect(), chat = compactChat.getBoundingClientRect();
+      return Math.abs(area.right - chat.right) < 1 && Math.abs(area.left + compactWidth() - chat.left) < 1 &&
+        ['frame','messenger','shell','layout'].every(id => Math.abs(widthOf(id) - area.width) < 1) &&
+        ['inner','message-pane'].every(id => Math.abs(widthOf(id) - chat.width) < 1);
+    };
+    const compactRow = document.getElementById('compact-test-row-1');
+    const compactBadge = compactRow.querySelector('.bx-im-list-recent-item__counter_number');
+    const visible = node => node.getClientRects().length > 0;
+    if (!sessionStorage.getItem(reloadKey)) {
+      check(compactWidth() === 310 && compactToggle.getAttribute('aria-pressed') === 'false',
+        'the full native chat list stays open by default');
+      compactToggle.click();
+      check(chatFillsWorkarea(), 'collapsing a shrink-to-fit messenger keeps both pane edges anchored to the work area');
+      const bounds = compactRow.getBoundingClientRect(), badge = compactBadge.getBoundingClientRect();
+      let chatClicks = 0;
+      compactRow.addEventListener('click', () => chatClicks++);
+      document.getElementById('compact-test-avatar-1').click();
+      check(compactWidth() === 72 && compactChat.getBoundingClientRect().width === 648 &&
+        visible(document.getElementById('compact-test-avatar-1')) && visible(compactBadge) && badge.right < bounds.right &&
+        !visible(compactRow.querySelector('.bx-im-list-recent-item__content_header')) &&
+        !visible(compactRow.querySelector('.bx-im-list-recent-item__message_container')) &&
+        !document.querySelector('#compact-test-row-2 .bx-im-list-recent-item__counter_number') && chatClicks === 1,
+        'the rail keeps native avatar clicks and actual unread badges, without text or blank counters');
+      compactBadge.textContent = '3';
+      check(compactBadge.textContent === '3' && visible(compactBadge), 'live native unread counts stay visible');
+      const searchView = document.getElementById('compact-test-search');
+      searchView.style.display = '';
+      check(compactWidth() === 310, 'an active native search keeps room for its results');
+      searchView.style.display = 'none';
+      check(compactWidth() === 72, 'the rail returns when native search closes');
+      compactToggle.click();
+      check(compactWidth() === 310 && visible(compactRow.querySelector('.bx-im-list-recent-item__content_header')),
+        'expanding restores the original width and native text');
+      compactToggle.click();
+    } else {
+      check(chatFillsWorkarea(), 'the chat fills the portal work area after reloading in compact mode');
+      compactWorkarea.style.width = '900px';
+      check(chatFillsWorkarea() && widthOf('chat') === 828, 'resizing the work area gives the extra width to the conversation');
+      compactWorkarea.style.width = '720px';
+      check(compactWidth() === 72 && compactToggle.getAttribute('aria-pressed') === 'true',
+        'compact chat list preference survives an actual reload');
+      const header = compactToggle.parentElement;
+      const replacement = header.cloneNode(false);
+      header.replaceWith(replacement);
+      await waitFor(() => replacement.querySelector(compactAttr), 'toggle is remounted after the chat list redraws');
+      check(compactWidth() === 72 && replacement.querySelectorAll(compactAttr).length === 1,
+        'the redrawn chat list keeps one working toggle and compact width');
+    }
     if (!sessionStorage.getItem(reloadKey)) {
       check(clean.checked && hiddenFromHeader.every(id=>!displayed(id)) && displayed('native-profile') &&
         getComputedStyle(bar).backgroundColor === 'rgba(0, 0, 0, 0)' && atNativeHeight(),
@@ -385,6 +442,17 @@
       .reduce((sum, channel, i) => sum + channel * [.2126, .7152, .0722][i], 0);
     const contrast = (a, b) => { a = luminance(a); b = luminance(b); return (Math.max(a,b)+.05)/(Math.min(a,b)+.05); };
     const foreground = id => getComputedStyle(themeElement(id)).color;
+    const compactBadgeWrap = compactBadge.closest('.bx-im-list-recent-item__counters_wrap');
+    const badgeColors = () => {
+      const css = getComputedStyle(compactBadge);
+      return [css.color, css.backgroundColor];
+    };
+    check(badgeColors().join('|') === 'rgb(255, 255, 255)|rgb(69, 87, 106)' &&
+      contrast(...badgeColors()) >= 4.5, 'muted chats keep their neutral readable badge in the compact rail');
+    compactBadgeWrap.classList.remove('--muted');
+    check(badgeColors().join('|') === 'rgb(11, 33, 50)|rgb(25, 184, 227)' &&
+      contrast(...badgeColors()) >= 7, 'unmuted chats show a contrasting cyan unread badge in the compact rail');
+    compactBadgeWrap.classList.add('--muted');
     check(foreground('in-text') === 'rgb(242, 247, 252)' && foreground('out-text') === 'rgb(242, 247, 252)' &&
       contrast(foreground('in-text'),themeBackground('incoming')) >= 7 &&
       contrast(foreground('out-text'),themeBackground('outgoing')) >= 7 &&

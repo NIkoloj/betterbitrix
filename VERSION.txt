@@ -1,7 +1,8 @@
 BetterBitrix userscript
-Version: 2.4.18
+Version: 2.4.19
 
 Included:
+- collapsible chat list with native avatars and high-contrast unread counts;
 - dark chat info panel, media and links views, and employee search;
 - optional Telegram-style dark theme for chat, editor, timer panel and chat popups;
 - searchable work emoji in the editor, with inline Miro and Jira logos;

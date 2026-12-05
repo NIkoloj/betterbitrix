@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterBitrix
 // @namespace    local.bitrix-eight-hours
-// @version      2.4.18
+// @version      2.4.19
 // @description  Рабочий таймер, созвоны и визуальный редактор сообщений Bitrix.
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @supportURL   https://github.com/NIkoloj/betterbitrix/issues
@@ -784,6 +784,7 @@
   function refresh() {
     if(!ui) return;
     ui.syncCleanChatHeader?.();
+    ui.syncCompactChatList?.();
     const uid=identity(), profile=uid && profileFor(uid), today=uid && journal(uid)[workDay(new Date(),uid)], unresolved=uid && pending(uid), arm=read('arm');
     const active=arm?.userId===uid && arm.until>Date.now();
     const task=uid && selected(), state=uid && timerState(uid), stateStatus=state?.status || 'idle';
@@ -1292,6 +1293,119 @@
     `;
     (document.head || document.documentElement).append(style);
   }
+  // Keep the portal's own rows, avatars, unread counts, and click handlers.
+  const compactChatListKey='compactChatList';
+  const chatListSelector='.bx-im-messenger__layout_content > .bx-im-messenger__list_container';
+  function mountCompactChatList() {
+    const attr='data-betterbitrix-compact-chat-list';
+    const buttonAttr='data-betterbitrix-chat-list-toggle';
+    const visibleSearch='.bx-im-scroll-with-gradient__container:not([hidden],[style*="display:none"],[style*="display: none"]) .bx-im-chat-search__container';
+    const listWithPreference=`.bx-im-messenger__list_container[${attr}]`;
+    const withoutSearch=`:not(:has(${visibleSearch}))`;
+    const compactLayout=`.bx-im-messenger__layout_content:has(> ${listWithPreference})${withoutSearch}`;
+    const layoutPath=`.bx-im-messenger__layout_content > ${listWithPreference}`;
+    const shellPath=`.bx-im-messenger__layout_container > ${layoutPath}`;
+    const messengerPath=`.bx-im-messenger__container > ${shellPath}`;
+    const list='.bx-im-messenger__layout_content > '+listWithPreference+withoutSearch;
+    const chatPane=list+' ~ .bx-im-messenger__content_container.--with-list';
+    const item=list+' .bx-im-list-recent-item__container';
+    const style=document.createElement('style'); style.id='b24-compact-chat-list-style';
+    style.textContent=`
+      ${chatListSelector} [${buttonAttr}] {
+        flex:0 0 30px;display:grid;place-items:center;width:30px;height:30px;padding:0;
+        border:0;border-radius:6px;cursor:pointer;background:transparent;
+        color:var(--bb-chat-muted,#4b6176);
+      }
+      ${chatListSelector} [${buttonAttr}]:hover {background:color-mix(in srgb,currentColor 15%,transparent)}
+      ${chatListSelector} [${buttonAttr}]:focus-visible {outline:2px solid var(--bb-chat-link,#186ba8);outline-offset:1px}
+      ${chatListSelector} [${buttonAttr}] svg {width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+      ${chatListSelector} [${buttonAttr}][aria-pressed="true"] svg {transform:scaleX(-1)}
+      ${list} {
+        box-sizing:border-box;inline-size:72px!important;min-inline-size:72px!important;
+        max-inline-size:72px!important;flex:0 0 72px!important;
+      }
+      /* Some portal layouts size the messenger to its contents. Anchor it to
+         the existing work area instead of letting the collapsed list shrink it. */
+      .page__workarea-content > div:has(> ${messengerPath})${withoutSearch},
+      .bx-im-messenger__container:has(> ${shellPath})${withoutSearch},
+      .bx-im-messenger__layout_container:has(> ${layoutPath})${withoutSearch},
+      ${compactLayout} {
+        box-sizing:border-box;inline-size:100%!important;
+        min-inline-size:0!important;max-inline-size:none!important;
+      }
+      ${compactLayout} {display:flex!important}
+      ${chatPane} {
+        flex:1 1 0%!important;inline-size:auto!important;
+        min-inline-size:0!important;max-inline-size:none!important;
+      }
+      ${chatPane} > .bx-im-content-default-chat__container,
+      ${chatPane} > .bx-im-content-default-chat__container > :is(.bx-im-content-chat__container,.bx-im-embedded-chat-start__container) {
+        box-sizing:border-box;inline-size:100%!important;
+        min-inline-size:0!important;max-inline-size:none!important;
+      }
+      ${list} :is(.bx-im-list-container-recent__container,.bx-im-list-container-recent__elements_container,.bx-im-list-container-recent__elements,.bx-im-list-recent__container,.bx-im-list-recent__scroll-container,.bx-im-list-recent__general_container) {min-width:0!important;max-width:100%!important}
+      ${list} .bx-im-list-container-recent__header_container {
+        display:flex!important;justify-content:center!important;align-items:center;
+        padding-inline:0!important;min-width:0!important;
+      }
+      ${list} .bx-im-list-container-recent__header_container > :is(.bx-im-list-container-recent__header-menu_icon,.bx-im-list-container-recent__search-input_container,.bx-im-list-container-recent__create-chat_icon) {display:none!important}
+      ${list} .bx-im-list-recent-item__wrap {min-width:0!important;margin-inline:2px!important}
+      ${item} {
+        display:flex!important;align-items:center!important;justify-content:center!important;
+        position:relative;box-sizing:border-box;min-width:0!important;width:100%!important;
+        padding-inline:0!important;gap:0!important;
+      }
+      ${item} .bx-im-list-recent-item__avatar_container {margin:0!important;flex:0 0 auto}
+      ${item} :is(.bx-im-list-recent-item__content_header,.bx-im-list-recent-item__message_container,.bx-im-list-recent-item__balloon_container) {display:none!important}
+      ${item} .bx-im-list-recent-item__content_container:not(:has(.bx-im-list-recent-item__counter_number)) {display:none!important}
+      ${item} :is(.bx-im-list-recent-item__content_container,.bx-im-list-recent-item__content_bottom,.bx-im-list-recent-item__counters_wrap,.bx-im-list-recent-item__counters_container,.bx-im-list-recent-item__counters) {display:contents!important}
+      ${item} .bx-im-list-recent-item__counter_number {
+        display:grid!important;place-items:center;position:absolute;z-index:1;
+        inset-inline-end:3px;inset-block-end:3px;min-width:16px;height:16px;padding:0 4px;
+        border-radius:999px;background:#19b8e3!important;color:#0b2132!important;font:700 10px/1 Arial,sans-serif;
+        box-shadow:0 0 0 1px var(--bb-chat-panel,#fff);
+        pointer-events:none;box-sizing:border-box;
+      }
+      ${item} .bx-im-list-recent-item__counters_wrap.--muted .bx-im-list-recent-item__counter_number {
+        background:#45576a!important;color:#fff!important;box-shadow:none;
+      }
+    `;
+    (document.head || document.documentElement).append(style);
+    const button=document.createElement('button'); button.type='button';
+    button.setAttribute(buttonAttr,'');
+    button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14m7-10-3 3 3 3"/></svg>';
+    let compact=read(compactChatListKey)===true, current=null;
+    const apply=()=>{
+      current?.toggleAttribute(attr,compact);
+      const label=compact ? 'Развернуть список чатов' : 'Свернуть список чатов';
+      button.setAttribute('aria-pressed',String(compact));
+      button.setAttribute('aria-label',label);
+      button.title=label;
+    };
+    button.onclick=()=>{
+      compact=!compact;
+      try{localStorage.setItem(PREFIX+compactChatListKey,JSON.stringify(compact));}catch{/* local preference only */}
+      apply();
+    };
+    window.addEventListener('storage',event=>{
+      if(event.key===PREFIX+compactChatListKey || event.key===null) {compact=read(compactChatListKey)===true;apply();}
+    });
+    return ()=>{
+      const next=document.querySelector(chatListSelector);
+      const header=next?.querySelector('.bx-im-list-container-recent__header_container');
+      if(!header) {
+        current?.removeAttribute(attr);
+        current=null;
+        button.remove();
+        return;
+      }
+      if(next===current && button.parentNode===header) return;
+      current?.removeAttribute(attr);
+      current=next;
+      header.append(button);
+      apply();
+    };
+  }
   function mount() {
     if(window.top!==window || !document.body || document.getElementById('b24-eight-hours-panel')) return;
     installCleanHeaderStyle();
@@ -1388,6 +1502,7 @@
     </div></section><button type="button" class="timer-dot" id="restoreTimer" title="Показать таймер" aria-label="Показать таймер" hidden></button>`;
     document.body.appendChild(host);
     ui=Object.fromEntries([...shadow.querySelectorAll('[id]')].map(el=>[el.id,el]));
+    ui.syncCompactChatList=mountCompactChatList();
     ui.timeZone.options[0].textContent=`Автоматически — ${browserTimeZone()}`;
     if(typeof Intl.supportedValuesOf==='function') {
       const existing=new Set([...ui.timeZone.options].map(option=>option.value));
