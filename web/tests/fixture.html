@@ -6,6 +6,14 @@
   body { margin: 24px; font: 16px system-ui, sans-serif; background: #e7f0f3; }
   section { width: min(100%, 860px); margin: 30px auto; }
   textarea { width: 100%; }
+  .bx-im-message-default__content { color: #333 !important; }
+  .bx-im-message-default__content p, .bx-im-message-base__date { color: #333; font-size: 15px; }
+  .bx-im-message-default-content__text { color:#333!important; -webkit-text-fill-color:#333; }
+  .bx-im-message-status__date { color:#333!important; -webkit-text-fill-color:#333; opacity:.5; }
+  .bx-im-dialog-chat__float-button { width:42px;height:42px;border-radius:50%;background:#fff; }
+  .bx-im-dialog-chat__float-button_icon { display:block;width:20px;height:20px;background:#00ace3; }
+  .bx-im-message-quote__text { color:#333!important; }
+  .bx-im-message-quote__title { color:#004c85!important; }
   .bx-im-textarea__bottom { display: flex; align-items: center; gap: 8px; }
 </style>
 <section data-dialog-id="chat501">
@@ -24,6 +32,79 @@
   </div>
   <button id="native-send">Отправить</button>
 </section>
+<div class="bx-im-list-container-recent__container" id="theme-list" style="background:white">
+  <div class="bx-im-list-recent-item__wrap --selected">Заметки</div>
+  <div class="bx-im-search-input__container"><input class="bx-im-search-input__element"></div>
+</div>
+<div class="bx-im-content-chat__container" id="theme-chat" style="background:linear-gradient(white, pink)">
+  <div class="bx-im-chat-header__container" id="theme-header" style="background:white">Заметки</div>
+  <div class="bx-im-message-base__wrap bx-im-message-base__scope --opponent">
+    <div class="bx-im-message-base__body" id="theme-incoming" style="background:white">
+      <div class="bx-im-message-default__content"><p id="theme-in-text">Чужое сообщение с цветом текста из CSS Битрикса</p><span id="theme-custom-color" style="color:#e27d52"><strong id="theme-custom-child">BBCode color</strong></span></div>
+      <span class="bx-im-message-base__date" id="theme-in-time">18:34</span>
+      <div class="bx-im-message-default-content__text" id="theme-portal-in">Чужое сообщение <span style="color:#e27d52" id="theme-portal-rich">с цветом BBCode</span></div>
+      <div class="bx-im-message-status__date" id="theme-portal-in-time">18:34</div>
+      <div id="theme-in-quote" style="background:#fff"><div class="bx-im-message-quote__text" id="theme-in-quote-text">Короткая цитата</div></div>
+    </div>
+  </div>
+  <div class="bx-im-message-base__wrap bx-im-message-base__scope --self">
+    <div class="bx-im-message-base__body" id="theme-outgoing" style="background:#e9fecb"><div class="bx-im-message-default__content" id="theme-out-text" style="color:#333">Ответ <a href="#">ссылка</a></div><span class="bx-im-message-base__date" id="theme-out-time">18:35</span>
+      <div class="bx-im-message-default-content__text" id="theme-portal-out">Своё сообщение <a href="#" id="theme-portal-link">ссылка</a></div>
+      <div class="bx-im-message-status__date" id="theme-portal-out-time">18:35</div>
+      <div class="bx-im-message-quote__container" id="theme-out-quote" style="background:#fff">
+        <div class="bx-im-message-quote__title" id="theme-quote-author">Автор</div>
+        <div class="bx-im-message-quote__content"><div class="bx-im-message-quote__text" id="theme-out-quote-text">Пересланное сообщение</div></div>
+      </div>
+    </div>
+    <div class="bx-im-message-base__body --transparent" id="theme-media" style="background:transparent">
+      <img src="/a.png" style="filter:none" alt="">
+    </div>
+  </div>
+</div>
+<button class="bx-im-dialog-chat__float-button" id="theme-scroll" aria-label="К последнему сообщению"><span><span class="bx-im-dialog-chat__float-button_icon" id="theme-scroll-icon"></span></span></button>
+<div class="test-native-shell bx-im-embedded-chat__content" id="theme-start-shell" style="background:#dcdcdc">
+  <div class="bx-im-embedded-chat-start__container" id="theme-start" style="background:linear-gradient(#dcdcdc,#fff)">
+    <div class="bx-im-embedded-chat-start__image" id="theme-start-image" style="background-image:url('/a.png')"></div>
+    <div class="bx-im-embedded-chat-start__title" id="theme-start-title" style="color:#536273">Выберите чат и начните общение</div>
+  </div>
+</div>
+<div class="popup-window popup-window-with-titlebar bx-im-messenger__scope bx-im-upload-preview__scope --ui-context-content-light" id="im-chat-upload-preview-popup" style="background:#fff">
+  <div class="popup-window-titlebar" style="background:#fff"><span class="popup-window-titlebar-text" id="theme-upload-title" style="color:#536273">Выбрано: 1</span></div>
+  <div class="popup-window-content" style="background:transparent">
+    <div class="bx-im-upload-preview__container" id="theme-upload-container" style="background:#fff">
+      <div class="bx-im-upload-preview__items-container"><img id="theme-upload-image" src="/a.png" alt=""></div>
+      <div class="bx-im-upload-preview__controls-container">
+        <label class="bx-im-upload-preview__control-compress-image"><input type="checkbox" class="bx-im-upload-preview__control-compress-image-checkbox">Отправить без сжатия</label>
+        <div class="bx-im-upload-preview__control-form"><div class="bx-im-upload-preview__message-text__wrapper" id="theme-upload-field" style="background:#fff">
+          <textarea class="bx-im-upload-preview__message-text" id="theme-upload-caption" placeholder="Добавить подпись" style="color:#333;height:46px"></textarea>
+        </div></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="popup-window bx-im-messenger__scope --ui-context-content-light" id="theme-file-popup" style="background:#fff">
+  <div class="popup-window-content" style="background:#fff"><div class="bx-im-menu__container bx-im-file-menu__scope" style="background:#fff">
+    <div class="bx-im-menu-item__container" role="button" tabindex="0" id="theme-file-item">
+      <div class="bx-im-menu-item__content --with-icon"><div class="bx-im-menu_item__icon --file"></div>
+        <div class="bx-im-menu-item__text-content"><div class="bx-im-menu-item__title"><div class="bx-im-menu-item__title_text" id="theme-file-title" style="color:#333">Файл с компьютера</div></div></div>
+      </div>
+    </div>
+    <input type="file" multiple class="bx-im-file-menu__file-input">
+  </div></div>
+</div>
+<div class="popup-window bx-im-messenger__scope --ui-context-content-light" id="im-smiles-popup" style="background:#fff">
+  <div class="popup-window-content" style="background:#fff"><div class="bx-im-smile-popup__container bx-im-smile-popup__scope">
+    <div class="bx-im-smile-popup__tabs-container" id="theme-smiles-tabs" style="background:#eee"><div class="bx-im-elements-tabs__container bx-im-elements-tabs__scope --gray">
+      <div class="bx-im-elements-tabs__highlight"></div><div class="bx-im-elements-tabs__item --selected"><div class="bx-im-elements-tabs__item-title" id="theme-smiles-title" style="color:#333">Смайлы</div></div>
+    </div></div>
+    <div class="bx-im-smiles-content__scope">
+      <div class="bx-im-smiles-content__smiles-box" id="theme-smiles-grid" style="background:#fff"><img id="theme-smile-image" class="bx-im-smiles-content__smiles-box_smile" src="/a.png" alt=":)"></div>
+      <div class="bx-im-smiles-content__sets" id="theme-smiles-sets" style="background:#eee"><span class="bx-im-smiles-content__sets_set --emoji">😍</span></div>
+    </div>
+  </div></div>
+</div>
+<div class="popup-window bx-im-messenger__scope --ui-context-content-light" id="theme-unrelated-popup" style="background:#fff"><div class="popup-window-content">Другое окно</div></div>
+<div id="theme-outside" style="background:#fff">Задачи</div>
 <pre id="result">running</pre>
 <script src="/fixture-before.js"></script>
 <script src="/fixture-after.js"></script>

@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const { core, disk, composer, settings, examples, workEmoji, sheet } = editorModules;
+  const { core, disk, composer, settings, examples, workEmoji, sheet, darkSheet } = editorModules;
   const origin = location.origin;
   const mounts = new Map();
   const memory = new Map();
@@ -43,6 +43,14 @@
 
   const { host, shadow } = attachShadow();
   host.dataset.betterbitrixEditor = 'dialog';
+  const themeRoot = document.documentElement;
+  const syncEditorTheme = () => {
+    shadow.adoptedStyleSheets = themeRoot.getAttribute('data-betterbitrix-chat-theme') === 'dark' ? [sheet, darkSheet] : [sheet];
+  };
+  syncEditorTheme();
+  new MutationObserver(syncEditorTheme).observe(themeRoot, {
+    attributes: true, attributeFilter: ['data-betterbitrix-chat-theme']
+  });
   const dialog = element('dialog');
   dialog.setAttribute('aria-labelledby', 'editor-title');
   const frame = element('div', { className: 'frame' });

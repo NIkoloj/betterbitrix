@@ -1,6 +1,33 @@
 (() => {
   'use strict';
 
+  const darkStyles = `
+      :host { color-scheme:dark; color:var(--bb-chat-text,#f2f7fc); }
+      dialog,.inline-form,.editor-chrome { background:var(--bb-chat-panel,#1a2836); border-color:var(--bb-chat-border,#41586d); }
+      dialog::backdrop { background:var(--bb-chat-scrim,#09111bb8); }
+      header,footer,.toolbar { background:var(--bb-chat-panel,#1a2836); border-color:var(--bb-chat-border,#41586d); }
+      button,input,select { color:var(--bb-chat-text,#f2f7fc); background:var(--bb-chat-raised,#24374a); border-color:var(--bb-chat-border,#41586d); }
+      .work-emoji-bar,.style-menu summary,.style-options,.settings-panel,.draft-picker summary,.draft-list,.disk-attachment,.handoff-notice {
+        background:var(--bb-chat-raised,#24374a); border-color:var(--bb-chat-border,#41586d);
+      }
+      .handoff-notice { color:var(--bb-chat-text,#f2f7fc); }
+      .manual-sizes,.bar,.toolbar .group + .group { border-color:var(--bb-chat-border,#41586d); }
+      .canvas,.source { color:var(--bb-chat-text,#f2f7fc); background:var(--bb-chat-bg,#0e1621); border-color:var(--bb-chat-border,#41586d); }
+      .preview { background:var(--bb-chat-in,#253647); }
+      .canvas:empty::before,input::placeholder,.style-option small,.size-option small,.settings-panel p,.draft-open small,
+      .quote,.status,.disk-help,.preview-note,.media-tools span,.media-list figcaption { color:var(--bb-chat-muted,#bdcfdf); }
+      button:not(:disabled):hover { background:var(--bb-chat-hover,#30475e); border-color:var(--bb-chat-border,#41586d); }
+      .launch,.tab[aria-pressed="true"],.width[aria-pressed="true"],button[aria-expanded="true"] {
+        color:var(--bb-chat-text,#f2f7fc); background:var(--bb-chat-selected,#315a80); border-color:var(--bb-chat-border,#41586d);
+      }
+      .canvas a,.delivery a,.quote-mark { color:var(--bb-chat-link,#88cbff); }
+      .canvas code { background:var(--bb-chat-raised,#24374a); }
+      .quote { border-color:var(--bb-chat-link,#88cbff); }
+      .status[data-error],button.draft-remove { color:var(--bb-chat-error-text,#ffa9ba); }
+      .primary { color:#fff; background:var(--bb-chat-accent,#32628b); border-color:var(--bb-chat-accent,#32628b); }
+      .primary:not(:disabled):hover { background:var(--bb-chat-accent-hover,#3c6b95); border-color:var(--bb-chat-accent-hover,#3c6b95); }
+      :focus-visible { outline-color:var(--bb-chat-link,#88cbff); }
+  `;
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(`
     :host { color-scheme: light; color: #242a3b; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
@@ -211,29 +238,11 @@
       .draft-list { right: 10px; width: min(340px, calc(100% - 20px)); }
       .status { flex-basis: 100%; }
     }
-    @media (prefers-color-scheme: dark) {
-      :host { color-scheme: dark; color: #e6e9f4; }
-      dialog, .inline-form, .editor-chrome { background: #242a3b; border-color: #3b445c; }
-      header, footer, .toolbar, button, input, select { background: #1d2332; border-color: #404966; }
-      .work-emoji-bar, .style-menu summary, .style-options, .settings-panel, .draft-picker summary, .draft-list {
-        background: #1d2332; border-color: #404966;
-      }
-      .manual-sizes { border-color: #404966; }
-      .style-option small, .size-option small, .settings-panel p, .draft-open small { color: #bdc7dc; }
-      .bar { border-color: #404966; }
-      .canvas, .source { color: #e6e9f4; background: #1c2231; border-color: #404966; }
-      .preview { background: #222e42; }
-      button:not(:disabled):hover { background: #34405d; }
-      .launch, .tab[aria-pressed="true"], .width[aria-pressed="true"], button[aria-expanded="true"] {
-        color: #dce1ff; background: #333f66; border-color: #45537d;
-      }
-      .canvas a, .delivery a { color: #b7c7ff; }
-      .canvas code { background: #313a50; }
-      .quote, .status, .disk-help, .preview-note, .media-tools span, .media-list figcaption { color: #bdc7dc; }
-      .status[data-error], button.draft-remove { color: #ff9aaf; }
-      .primary { color: #fff; background: #495acc; }
-    }
+    @media (prefers-color-scheme: dark) { ${darkStyles} }
     @media (prefers-reduced-motion: reduce) { .preview { transition: none; } }
   `);
   editorModules.sheet = sheet;
+  const darkSheet = new CSSStyleSheet();
+  darkSheet.replaceSync(darkStyles);
+  editorModules.darkSheet = darkSheet;
 })();

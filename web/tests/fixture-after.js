@@ -265,6 +265,10 @@
     const details = timer.querySelector('#details');
     const settings = timer.querySelector('#settingsToggle');
     const calendar = timer.querySelector('#meetingsToggle');
+    const themeToggle = timer.querySelector('#chatThemeToggle');
+    const themeKey = timerPrefix + 'chatTheme';
+    const themeElement = id => document.querySelector('#theme-' + id);
+    const themeBackground = id => getComputedStyle(themeElement(id)).backgroundColor;
     const settingsPane = timer.querySelector('#settingsPane');
     const barBounds = () => bar.getBoundingClientRect();
     const grip = timer.querySelector('#moveTimer');
@@ -294,11 +298,137 @@
         'pointer movement is horizontal only and only release saves it');
       px('pointerup', x + 72, y + 90);
       check(Math.abs(layout().headerX * innerWidth - center()) < 1, 'release stores the horizontal position');
+      check(themeToggle.getAttribute('aria-pressed') === 'false' && themeBackground('header') === 'rgb(255, 255, 255)',
+        'the first run preserves the native chat theme');
+      themeToggle.click();
+      check(JSON.parse(localStorage.getItem(themeKey)) === 'dark', 'theme selection is persisted');
       sessionStorage.setItem(reloadKey, JSON.stringify({ center: center(), top: y }));
       location.reload();
       return;
     }
     const savedPosition = JSON.parse(sessionStorage.getItem(reloadKey));
+    check(themeToggle.getAttribute('aria-pressed') === 'true' &&
+      themeToggle.querySelector('[data-moon]').hasAttribute('hidden') &&
+      !themeToggle.querySelector('[data-sun]').hasAttribute('hidden') &&
+      themeBackground('chat') === 'rgb(14, 22, 33)' && getComputedStyle(themeElement('chat')).backgroundImage === 'none',
+      'dark chat and button state survive an actual page reload');
+    check(themeBackground('list') === 'rgb(26, 40, 54)' && themeBackground('header') === 'rgb(26, 40, 54)' &&
+      getComputedStyle(native).color === 'rgb(242, 247, 252)', 'dark chat themes list, header, and input');
+    check(themeBackground('incoming') === 'rgb(37, 54, 71)' && themeBackground('outgoing') === 'rgb(43, 82, 120)',
+      'incoming and outgoing bubbles use distinct Telegram-like surfaces');
+    const luminance = value => value.match(/\d+/g).slice(0, 3).map(Number).map(x => x / 255)
+      .map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4)
+      .reduce((sum, channel, i) => sum + channel * [.2126, .7152, .0722][i], 0);
+    const contrast = (a, b) => { a = luminance(a); b = luminance(b); return (Math.max(a,b)+.05)/(Math.min(a,b)+.05); };
+    const foreground = id => getComputedStyle(themeElement(id)).color;
+    check(foreground('in-text') === 'rgb(242, 247, 252)' && foreground('out-text') === 'rgb(242, 247, 252)' &&
+      contrast(foreground('in-text'),themeBackground('incoming')) >= 7 &&
+      contrast(foreground('out-text'),themeBackground('outgoing')) >= 7 &&
+      contrast(foreground('in-time'),themeBackground('incoming')) >= 4.5 &&
+      contrast(foreground('out-time'),themeBackground('outgoing')) >= 4.5,
+      'native dark text and times are replaced with readable text in each bubble');
+    check(contrast(themeBackground('incoming'),themeBackground('chat')) > 1.4 &&
+      contrast(themeBackground('outgoing'),themeBackground('chat')) > 2.2 &&
+      getComputedStyle(themeElement('incoming')).boxShadow.includes('rgb(52, 75, 96)'),
+      'incoming and outgoing bubbles have brighter surfaces and a visible edge');
+    const fill = id => getComputedStyle(themeElement(id)).webkitTextFillColor;
+    check(fill('portal-in') === 'rgb(242, 247, 252)' && fill('portal-out') === 'rgb(242, 247, 252)' &&
+      fill('portal-in-time') === 'rgb(189, 207, 223)' && fill('portal-out-time') === 'rgb(189, 207, 223)' &&
+      getComputedStyle(themeElement('portal-in-time')).opacity === '1',
+      'real on-premises Bitrix text and timestamps use readable colours');
+    check(fill('portal-rich') === 'rgb(226, 125, 82)' && fill('portal-link') === 'rgb(136, 203, 255)',
+      'real on-premises Bitrix keeps deliberate BBCode colors and a readable link');
+    const lateTime = document.createElement('div');
+    lateTime.className = 'bx-im-message-status__date';
+    lateTime.textContent = '18:36';
+    themeElement('outgoing').parentElement.append(lateTime);
+    check(getComputedStyle(lateTime).webkitTextFillColor === 'rgb(189, 207, 223)',
+      'new timestamps are themed without scanning or changing the message DOM');
+    check(themeBackground('in-quote') === 'rgb(46, 69, 90)' && themeBackground('out-quote') === 'rgb(50, 94, 135)' &&
+      getComputedStyle(themeElement('out-quote')).boxShadow.includes('rgb(100, 175, 229)') &&
+      contrast(fill('out-quote-text'),themeBackground('out-quote')) >= 4.5 &&
+      contrast(fill('quote-author'),themeBackground('out-quote')) >= 4.5 &&
+      contrast(fill('in-quote-text'),themeBackground('in-quote')) >= 4.5,
+      'forwarded and reply excerpts have readable, direction-aware tint and an accent stripe', [themeBackground('in-quote'),themeBackground('out-quote'),getComputedStyle(themeElement('out-quote')).boxShadow,fill('out-quote-text'),fill('quote-author'),fill('in-quote-text')].join(';'));
+    let scrollClicks = 0;
+    themeElement('scroll').addEventListener('click',()=>scrollClicks++);
+    themeElement('scroll-icon').click();
+    check(scrollClicks === 1 && themeBackground('scroll') === 'rgb(36, 55, 74)' &&
+      getComputedStyle(themeElement('scroll-icon'),'::after').borderRightColor === 'rgb(136, 203, 255)',
+      'scroll-to-latest control preserves its native click and gets a contrasting chevron');
+    check(themeBackground('start') === themeBackground('chat') && themeBackground('start-shell') === themeBackground('chat') &&
+      getComputedStyle(themeElement('start')).backgroundImage === 'none' &&
+      contrast(fill('start-title'),themeBackground('start')) >= 4.5,
+      'empty chat uses the same dark surface and a readable title');
+    const startImage = getComputedStyle(themeElement('start-image'));
+    check(startImage.backgroundImage.includes('/a.png') && startImage.filter.includes('brightness(0.88)'),
+      'empty chat keeps its artwork and softens only its brightness');
+    const replacementStart = themeElement('start').cloneNode(true);
+    themeElement('start').replaceWith(replacementStart);
+    check(themeBackground('start') === themeBackground('chat'), 'dynamic empty chat is styled without remounting');
+    const nativePopup = id => document.querySelector('#' + id);
+    const upload = nativePopup('im-chat-upload-preview-popup');
+    const smiles = nativePopup('im-smiles-popup');
+    check([upload,smiles,themeElement('file-popup'),themeElement('upload-container'),themeElement('smiles-grid')]
+      .every(node => getComputedStyle(node).backgroundColor === themeBackground('header')) &&
+      themeBackground('unrelated-popup') === 'rgb(255, 255, 255)',
+      'only the three native chat popups adopt the dark panel background');
+    check(foreground('upload-title') === 'rgb(242, 247, 252)' && foreground('file-title') === 'rgb(242, 247, 252)' &&
+      foreground('smiles-title') === 'rgb(242, 247, 252)' && themeBackground('smiles-tabs') === 'rgb(36, 55, 74)' &&
+      themeBackground('smiles-sets') === 'rgb(36, 55, 74)',
+      'attachment title, file actions and smile tabs stay readable');
+    const caption = themeElement('upload-caption');
+    caption.value = 'Подпись';
+    check(themeBackground('upload-field') === themeBackground('chat') && caption.value === 'Подпись' &&
+      getComputedStyle(caption).webkitTextFillColor === 'rgb(242, 247, 252)' &&
+      getComputedStyle(caption,'::placeholder').color === 'rgb(189, 207, 223)' &&
+      getComputedStyle(themeElement('upload-image')).filter === 'none' && getComputedStyle(themeElement('smile-image')).filter === 'none',
+      'caption field follows the dark theme and attachment and smile images are unmodified');
+    let menuClicks = 0;
+    themeElement('file-item').addEventListener('click',()=>menuClicks++);
+    themeElement('file-title').click();
+    check(menuClicks === 1, 'file popup preserves native click targets');
+    const panelBackground = getComputedStyle(timer.querySelector('.bar')).backgroundColor;
+    const primaryButton = timer.querySelector('#primary');
+    const wasDisabled = primaryButton.disabled;
+    primaryButton.disabled = false;
+    const actionBackground = getComputedStyle(primaryButton).backgroundColor;
+    primaryButton.disabled = wasDisabled;
+    check(panelBackground === themeBackground('header') &&
+      getComputedStyle(timer.querySelector('.details')).backgroundColor === panelBackground &&
+      actionBackground === 'rgb(50, 98, 139)',
+      'toolbar, flyouts and chat header consume the same dark palette');
+    check(getComputedStyle(themeElement('custom-color')).color === 'rgb(226, 125, 82)' &&
+      getComputedStyle(themeElement('custom-child')).color === 'rgb(226, 125, 82)' &&
+      themeBackground('media') === 'rgba(0, 0, 0, 0)' &&
+      getComputedStyle(themeElement('media').querySelector('img')).filter === 'none' &&
+      themeBackground('outside') === 'rgb(255, 255, 255)', 'chat theme preserves BBCode colours, transparent media, and outside UI');
+    await waitFor(() => getComputedStyle(canvas).backgroundColor === themeBackground('chat'), 'editor uses the same dark background as the chat');
+    check(getComputedStyle(modal).backgroundColor === panelBackground &&
+      getComputedStyle(root.querySelector('[data-action=send]')).backgroundColor === 'rgb(50, 98, 139)',
+      'editor chrome and primary action share panel colours');
+    const replacementHeader = themeElement('header').cloneNode(true);
+    themeElement('header').replaceWith(replacementHeader);
+    check(themeBackground('header') === 'rgb(26, 40, 54)', 'replacement chat DOM is styled without remounting');
+    themeToggle.click();
+    check(themeToggle.getAttribute('aria-pressed') === 'false' && JSON.parse(localStorage.getItem(themeKey)) === 'native' &&
+      themeBackground('header') === 'rgb(255, 255, 255)' && getComputedStyle(themeElement('chat')).backgroundImage !== 'none',
+      'sun restores the native chat colours and wallpaper immediately');
+    await waitFor(() => root.adoptedStyleSheets.length === 1, 'editor follows the system again in native mode');
+    check([upload,smiles,themeElement('file-popup'),themeElement('upload-field'),themeElement('unrelated-popup')]
+      .every(node => getComputedStyle(node).backgroundColor === 'rgb(255, 255, 255)') &&
+      foreground('file-title') === 'rgb(51, 51, 51)', 'sun restores the native popup surfaces and colors');
+    check(themeBackground('start-shell') === 'rgb(220, 220, 220)' &&
+      getComputedStyle(themeElement('start')).backgroundImage.includes('linear-gradient') &&
+      foreground('start-title') === 'rgb(83, 98, 115)' && getComputedStyle(themeElement('start-image')).filter === 'none',
+      'sun restores the native empty screen and original artwork');
+    check(themeBackground('out-quote') === 'rgb(255, 255, 255)' && themeBackground('scroll') === 'rgb(255, 255, 255)' &&
+      getComputedStyle(themeElement('scroll-icon'),'::after').content === 'none' &&
+      fill('portal-in') === 'rgb(51, 51, 51)' && fill('portal-in-time') === 'rgb(51, 51, 51)' &&
+      getComputedStyle(themeElement('portal-in-time')).opacity === '0.5' &&
+      foreground('in-text') === 'rgb(51, 51, 51)' &&
+      getComputedStyle(timer.querySelector('.bar')).backgroundColor === 'rgb(16, 46, 85)',
+      'native mode restores the original text and panel styling');
     sessionStorage.removeItem(reloadKey);
     check(Math.abs(center() - savedPosition.center) < 1 && Math.abs(barBounds().top - savedPosition.top) < 1,
       'refresh restores the exact horizontal position without moving the header vertically');
@@ -321,7 +451,7 @@
     check(base.top >= 4 && base.bottom <= 45 && base.left >= 0 && base.right <= innerWidth &&
       Math.abs((base.left + base.right) / 2 - innerWidth / 2) <= 1 && details.hidden,
       'timer begins as one centered header row with no panel over the content');
-    for(const button of [settings, calendar, timer.querySelector('#primary'), timer.querySelector('#quickAdd')]) {
+    for(const button of [settings, themeToggle, calendar, timer.querySelector('#primary'), timer.querySelector('#quickAdd')]) {
       const box = button.getBoundingClientRect();
       check(box.top >= base.top && box.bottom <= base.bottom, 'header actions remain on the same row');
     }
