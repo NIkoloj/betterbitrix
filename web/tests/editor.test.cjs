@@ -244,3 +244,16 @@ test('An unconfirmed Disk address stays unresolved, with retries scoped to the r
     origin + '/disk/showFile/52/?&ncc=1&filename=photo.png'
   ]);
 });
+
+
+test('employee mentions validate the ID and name, preserve BBCode, and stay literal in code', () => {
+  const marker = core.mentionSource(47, '  Анна  Лебедева ');
+  assert.equal(marker, '[user=47]Анна Лебедева[/user]');
+  assert.equal(core.mentionSource('47][send=x', 'Текст'), null);
+  assert.equal(core.mentionSource(47, 'Имя[/user]'), null);
+  assert.deepEqual(core.inlineLines(marker, origin)[0].parts, [
+    { text: 'Анна Лебедева', marks: [{ tag: 'user', value: '47' }] }
+  ]);
+  assert.equal(core.inlineLines('[code]'+marker+'[/code]', origin)[0].parts[0].text, marker);
+  assert.equal(core.outgoing(marker, new Map(), origin), marker);
+});

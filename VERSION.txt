@@ -1,7 +1,8 @@
 BetterBitrix userscript
-Version: 2.4.20
+Version: 2.4.21
 
 Included:
+- employee mentions via the native Bitrix picker in the editor;
 - readable links, quick replies, and code blocks in dark chat;
 - collapsible chat list with native avatars and high-contrast unread counts;
 - dark chat info panel, media and links views, and employee search;

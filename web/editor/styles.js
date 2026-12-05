@@ -3,6 +3,7 @@
 
   const darkStyles = `
       :host { color-scheme:dark; color:var(--bb-chat-text,#f2f7fc); }
+      .mention-chip {color:var(--bb-chat-link,#88cbff);background:var(--bb-chat-raised,#24374a);}
       dialog,.inline-form,.editor-chrome { background:var(--bb-chat-panel,#1a2836); border-color:var(--bb-chat-border,#41586d); }
       dialog::backdrop { background:var(--bb-chat-scrim,#09111bb8); }
       header,footer,.toolbar { background:var(--bb-chat-panel,#1a2836); border-color:var(--bb-chat-border,#41586d); }
@@ -94,6 +95,7 @@
     button.clear-editor { margin-inline-start: auto; padding: 5px 8px; background: transparent; border-color: transparent; font-size: 13px; }
     .toolbar .group + .group { border-left: 1px solid #e6e9f2; padding-left: 8px; }
     .toolbar .icon { min-width: 33px; padding: 5px 7px; }
+    .mention-chip { color:#1769a3;background:#e6f3ff;border-radius:4px;padding:0 3px;white-space:nowrap; }
     .work-emoji-bar { padding: 8px 20px; background: #f9faff; border-bottom: 1px solid #e6e9f2; }
     .work-emoji-bar input { width: min(320px, 100%); }
     .work-emoji-grid {

@@ -1278,7 +1278,73 @@
     check(!modal.open && native.value === previous && sends === 1 && requests.length === beforeWork,
       'handoff uses native Bitrix BBCode and sends nothing by itself');
 
-        await checkChatImageViewer();
+    let entityOptions;
+    let nativeDialogDestroyed = 0;
+    window.BX.Runtime = {
+      async loadExtension(name) {
+        check(name === 'ui.entity-selector', 'uses the portal employee picker extension');
+        window.BX.UI = { EntitySelector: { Dialog: class {
+          constructor(options) {
+            entityOptions = options;
+            this.options = options;
+          }
+          show() {
+            const option = document.createElement('button');
+            option.className = 'fixture-native-employee';
+            option.textContent = 'Анна Лебедева';
+            option.addEventListener('click', () => this.options.events['Item:onSelect']({
+              getData: () => ({ item: { getId: () => 47, getTitle: () => 'Анна Лебедева', getEntityId: () => 'user' } })
+            }));
+            this.options.popupOptions.targetContainer.append(option);
+          }
+          destroy() { nativeDialogDestroyed++; }
+        } } };
+      }
+    };
+    component.props.dialogId = 'chat517';
+    native.value = '';
+    await open();
+    setSource('До после');
+    select(textIn(canvas, 'До после'), 3);
+    const mentionToggle = root.querySelector('[data-action=mention]');
+    const nativeEmployee = () => document.querySelector('.fixture-native-employee');
+    mentionToggle.click();
+    await waitFor(nativeEmployee, 'native employee picker opens within the editor');
+    check(entityOptions.entities.length === 1 && entityOptions.entities[0].id === 'user' &&
+      entityOptions.enableSearch && root.querySelector('slot[name=native-mention-picker]').assignedElements().includes(entityOptions.popupOptions.targetContainer),
+      'employee search is native and remains inside the modal layer');
+    nativeEmployee().click();
+    const marked = 'До [user=47]Анна Лебедева[/user] после';
+    check(read() === marked && canvas.querySelector('[data-mention-id="47"]')?.textContent === 'Анна Лебедева' &&
+      !native.value && sends === 1 && requests.length === beforeWork && nativeDialogDestroyed === 1,
+      'choosing a real user inserts a BBCode mention at the cursor without sending');
+    act('undo');
+    check(read() === 'До после', 'undo restores the draft before mentioning an employee');
+    act('redo');
+    check(read() === marked && canvas.querySelector('[data-mention-id="47"]'), 'redo and source round-trip preserve the mention');
+    act('preview');
+    check(preview.querySelector('[data-mention-id="47"]')?.textContent === 'Анна Лебедева', 'preview shows the mention by name');
+    setSource('Начало ');
+    select(textIn(canvas, 'Начало '), 7);
+    document.execCommand('insertText', false, '+');
+    await waitFor(nativeEmployee, 'typing plus opens native employee search');
+    nativeEmployee().click();
+    check(read() === 'Начало [user=47]Анна Лебедева[/user] ', 'selecting an employee replaces the typed plus and preserves surrounding text');
+    act('apply');
+    check(!modal.open && native.value.trimEnd() === 'Начало [user=47]Анна Лебедева[/user]' && sends === 1,
+      'native handoff retains the employee mention without sending');
+    component.props.dialogId = 'chat518';
+    native.value = '';
+    await open();
+    setSource('Этот чат');
+    mentionToggle.click();
+    await waitFor(nativeEmployee, 'picker opens before chat change');
+    component.props.dialogId = 'chat519';
+    nativeEmployee().click();
+    check(read() === 'Этот чат' && !native.value && status().includes('Диалог изменился'), 'native selection is discarded after switching chats');
+    act('close');
+
+    await checkChatImageViewer();
     document.querySelector('#result').textContent = 'PASS\n' + pass.join('\n');
   } catch (error) {
     document.querySelector('#result').textContent = 'FAIL\n' + error.stack + '\n' + canvas.innerHTML + '\n' + pass.join('\n');

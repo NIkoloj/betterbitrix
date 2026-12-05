@@ -99,9 +99,16 @@
     }).join('');
   }
 
+  function mentionSource(id, name) {
+    if (!/^[1-9]\d{0,14}$/.test(String(id ?? '')) || typeof name !== 'string') return null;
+    const label=name.replace(/\s+/gu, ' ').trim();
+    if (!label || label.length>160 || /[\[\]<>\u0000-\u001f]/u.test(label)) return null;
+    return `[user=${id}]${label}[/user]`;
+  }
+
   // Recognize paired tokens first, so an unmatched or unknown tag remains literal.
   function inlineLines(source, origin, known) {
-    const tags = /\[code\][\s\S]*?\[\/code\]|\[(\/?)(b|i|u|s|size|color|url)(?:=([^\]\r\n]+))?\]/gi;
+    const tags = /\[code\][\s\S]*?\[\/code\]|\[(\/?)(b|i|u|s|size|color|url|user)(?:=([^\]\r\n]+))?\]/gi;
     const tokens = [...source.matchAll(tags)].flatMap(match => match[2] ? {
       start: match.index, end: match.index + match[0].length, closing: Boolean(match[1]),
       tag: match[2].toLowerCase(), value: match[3]
@@ -117,7 +124,8 @@
         if (tag === 'size' && !/^(?:[89]|[12]\d|30)$/.test(value ?? '')) continue;
         if (tag === 'color' && !/^#[\da-f]{6}$/i.test(value ?? '')) continue;
         if (tag === 'url' && value !== undefined && !safeUrl(value, origin)) continue;
-        if (!['size', 'color', 'url'].includes(tag) && value !== undefined) continue;
+        if (tag === 'user' && !/^[1-9]\d{0,14}$/.test(value ?? '')) continue;
+        if (!['size', 'color', 'url', 'user'].includes(tag) && value !== undefined) continue;
         stack.push(token);
       } else if (token.value === undefined && stack.at(-1)?.tag === token.tag) {
         const open = stack.pop();
@@ -125,6 +133,7 @@
           open.value = source.slice(open.end, token.start);
           if (!safeUrl(open.value, origin)) continue;
         }
+        if (open.tag === 'user' && !mentionSource(open.value, source.slice(open.end, token.start))) continue;
         open.paired = token.paired = true;
       }
     }
@@ -205,6 +214,10 @@
         const image = parseIcon(node.dataset.workIcon, origin);
         if (image && image.url === node.getAttribute('src')) add(mediaSource([image]), marks);
         return;
+      }
+      if (node.dataset.mentionId) {
+        const mention = mentionSource(node.dataset.mentionId, node.textContent);
+        if (mention) { add(mention, marks); return; }
       }
       if (/^[1-9]\d{0,14}$/.test(node.dataset.diskAttachment ?? '')) {
         if (blockEnd || current().length) next();
@@ -337,7 +350,7 @@
     };
   }
 
-  const core = { safeUrl, mediaLine, mediaSource, inlineLines, visualSource, collectImages, numberedOrQuoted,
+  const core = { mentionSource, safeUrl, mediaLine, mediaSource, inlineLines, visualSource, collectImages, numberedOrQuoted,
     outgoing, serializeMedia, importSource, plainLine, calloutSource, templateSource, callouts, palette, templates, editHistory, fileLimits, separator };
   if (typeof window === 'undefined') module.exports = core;
   else editorModules.core = core;

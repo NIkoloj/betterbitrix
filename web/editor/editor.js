@@ -10,6 +10,7 @@
   const deletingDrafts = new Set();
   let state;
   let scanFrame;
+  let mentionPicker;
   let backupTimer;
 
   const element = (tag, properties = {}) => Object.assign(document.createElement(tag), properties);
@@ -53,6 +54,10 @@
   });
   const dialog = element('dialog');
   dialog.setAttribute('aria-labelledby', 'editor-title');
+  const mentionPortal = element('div', { slot: 'native-mention-picker' });
+  mentionPortal.style.cssText = 'position:fixed;top:0;left:0;z-index:1000';
+  const mentionSlot = element('slot', { name: 'native-mention-picker' });
+  host.append(mentionPortal);
   const frame = element('div', { className: 'frame' });
   const header = element('header');
   const settingsToggle = button('Настройки', 'settings');
@@ -112,6 +117,9 @@
   const colorToggle = button('Цвет', 'palette');
   const secondary = group(button('Ссылка', 'link'), button('Цитата', 'quote'), button('• Список', 'bullet'), button('1. Список', 'number'), button('―', 'separator', 'icon', 'Разделитель'));
   secondary.classList.add('secondary');
+  const mentionToggle = button('+ Сотрудник', 'mention', '', 'Упомянуть сотрудника');
+  mentionToggle.setAttribute('aria-haspopup', 'dialog');
+  mentionToggle.setAttribute('aria-expanded', 'false');
   const workToggle = button('Рабочие эмодзи', 'work-emoji');
   workToggle.setAttribute('aria-controls', 'editor-work-emoji');
   workToggle.setAttribute('aria-expanded', 'false');
@@ -126,7 +134,7 @@
     group(button('↶', 'undo', 'icon', 'Отменить'), button('↷', 'redo', 'icon', 'Повторить')),
     group(styleMenu, ...styles.map(([label, action, title]) => button(label, action, `icon ${action}`, title)), colorToggle),
     secondary,
-    group(button('Изображения', 'media'), workToggle, accent, extras)
+    group(button('Изображения', 'media'), mentionToggle, workToggle, accent, extras)
   );
   const paletteBar = element('div', { className: 'inline-form palette', hidden: true });
   for (const { title, color } of core.palette) {
@@ -206,7 +214,7 @@
   draftPicker.hidden = true;
   footer.append(status, group(recover, draftPicker, apply, send));
   frame.append(header, editorChrome, center, delivery, footer);
-  dialog.append(frame);
+  dialog.append(frame, mentionSlot);
   shadow.append(dialog, handoffNotice);
   document.body.append(host);
 
@@ -336,6 +344,100 @@
     say('Эмодзи вставлено в черновик.');
   }
 
+  function mentionToken(id, name) {
+    const chip = element('span', { className: 'mention-chip', textContent: name.replace(/\s+/gu, ' ').trim(),
+      contentEditable: 'false' });
+    chip.dataset.mentionId = String(id);
+    return chip;
+  }
+
+  function closeMention(focus = false) {
+    const picker = mentionPicker;
+    if (!picker) return;
+    mentionPicker = null;
+    mentionToggle.setAttribute('aria-expanded', 'false');
+    try { picker.native?.destroy?.(); } catch { /* The portal may have already closed its popup. */ }
+    mentionPortal.replaceChildren();
+    if (focus && dialog.open) canvas.focus({ preventScroll: true });
+  }
+
+  function mentionContext(owner) {
+    return state === owner && owner.ready && !owner.transferring && owner.mode === 'visual' &&
+      location.href === owner.location && composer.context(window, owner.native) === owner.key &&
+      composer.account(window) === owner.account && composer.composers(document).includes(owner.native);
+  }
+
+  async function openMention(triggerRange = null) {
+    if (!state?.ready || state.transferring || state.mode !== 'visual') return;
+    if (mentionPicker) { closeMention(true); return; }
+    if (!mentionContext(state) || !state.account) { say('Откройте редактор из нужного чата.', true); return; }
+    closeWork();
+    const picker = { owner: state, range: triggerRange ?? state.range?.cloneRange(), native: null };
+    mentionPicker = picker;
+    mentionToggle.setAttribute('aria-expanded', 'true');
+    const fail = () => {
+      if (mentionPicker !== picker) return;
+      closeMention(true);
+      say('Штатный поиск сотрудников недоступен. Используйте + в поле чата.', true);
+    };
+    try {
+      if (typeof window.BX?.UI?.EntitySelector?.Dialog !== 'function') {
+        if (typeof window.BX?.Runtime?.loadExtension !== 'function') { fail(); return; }
+        await window.BX.Runtime.loadExtension('ui.entity-selector');
+      }
+      const Native = window.BX?.UI?.EntitySelector?.Dialog;
+      if (mentionPicker !== picker) return;
+      if (typeof Native !== 'function' || !mentionContext(picker.owner)) { fail(); return; }
+      picker.native = new Native({
+        targetNode: mentionToggle,
+        context: 'BETTERBITRIX_EDITOR_MENTION',
+        multiple: false,
+        enableSearch: true,
+        dropdownMode: true,
+        entities: [{ id: 'user', options: { intranetUsersOnly: true } }],
+        popupOptions: { targetContainer: mentionPortal },
+        events: {
+          'Item:onSelect': event => {
+            if (mentionPicker !== picker) return;
+            const item = event.getData()?.item;
+            const id = item?.getId?.(), name = item?.getTitle?.();
+            if (item?.getEntityId?.() !== 'user' || !core.mentionSource(id, name)) return;
+            if (!mentionContext(picker.owner)) {
+              closeMention();
+              say('Диалог изменился. Откройте редактор снова.', true);
+              return;
+            }
+            closeMention();
+            state.range = picker.range;
+            const range = restoreSelection();
+            if (range.startContainer.parentElement?.closest('code')) {
+              say('Упоминание нельзя вставить внутрь блока кода.', true);
+              return;
+            }
+            const fragment = document.createDocumentFragment();
+            const trailingSpace = document.createTextNode(' ');
+            fragment.append(mentionToken(id, name), trailingSpace);
+            state.history.stopGrouping();
+            range.deleteContents();
+            range.insertNode(fragment);
+            range.setStartAfter(trailingSpace);
+            range.collapse(true);
+            const selection = getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+            rememberSelection();
+            record();
+            state.history.stopGrouping();
+            say('Упоминание вставлено в черновик.');
+          },
+          onHide: () => queueMicrotask(() => { if (mentionPicker === picker) closeMention(); }),
+          onLoadError: fail
+        }
+      });
+      picker.native.show();
+    } catch { fail(); }
+  }
+
   function render(text, editable) {
     const fragment = document.createDocumentFragment();
     if (!text) return fragment;
@@ -363,6 +465,10 @@
         for (const { tag, value } of [...marks].reverse()) {
           const wrapper = element(({ b: 'b', i: 'i', u: 'u', s: 's', url: 'a', code: 'code' })[tag] ?? 'span');
           if (tag === 'size') wrapper.style.fontSize = value + 'px';
+          if (tag === 'user') {
+            node = mentionToken(value, part);
+            continue;
+          }
           if (tag === 'color') wrapper.style.color = value;
           if (tag === 'url') {
             wrapper.href = core.safeUrl(value, origin);
@@ -565,6 +671,7 @@
     const text = value();
     state.history.stopGrouping();
     state.mode = name;
+    closeMention();
     closeWork();
     canvas.hidden = name !== 'visual';
     toolbar.hidden = name !== 'visual';
@@ -793,6 +900,7 @@
     save();
     for (const local of state.files.values()) URL.revokeObjectURL(local.objectUrl);
     const focus = applied ? state.native : state.launch;
+    closeMention();
     closeWork();
     state = null;
     draftPicker.open = false;
@@ -1337,6 +1445,7 @@
 
   const commands = new Set(styles.map(([, action]) => action));
   dialog.addEventListener('click', event => {
+    if (event.composedPath().includes(mentionPortal)) return;
     if (!styleMenu.contains(event.target)) styleMenu.open = false;
     if (!draftPicker.contains(event.target)) draftPicker.open = false;
     if (!workBar.contains(event.target) && !workToggle.contains(event.target)) closeWork();
@@ -1382,6 +1491,7 @@
       case 'wide': case 'narrow': preview.toggleAttribute('data-narrow', action === 'narrow'); mode('preview'); break;
       case 'quote': case 'bullet': case 'number': case 'separator': lineAction(action); break;
       case 'link': case 'media': showUrl(action); break;
+      case 'mention': void openMention(); break;
       case 'work-emoji':
         if (!workBar.hidden) { closeWork(); break; }
         if (state.transferring || state.mode !== 'visual') break;
@@ -1495,11 +1605,15 @@
   });
   document.addEventListener('selectionchange', rememberSelection);
   for (const type of ['keydown', 'keyup', 'input', 'paste', 'drop']) {
-    dialog.addEventListener(type, event => event.stopPropagation());
+    dialog.addEventListener(type, event => {
+      if (!event.composedPath().includes(mentionPortal)) event.stopPropagation();
+    });
   }
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
-    if (!workBar.hidden) {
+    if (mentionPicker) {
+      closeMention(true);
+    } else if (!workBar.hidden) {
       closeWork(true);
     } else if (draftPicker.open) {
       draftPicker.open = false;
@@ -1550,7 +1664,19 @@
   thumbnails.addEventListener('change', updateMediaForm);
   urlBar.addEventListener('submit', event => { event.preventDefault(); submitUrl(); });
   files.addEventListener('change', () => { addFiles(files); files.value = ''; });
-  canvas.addEventListener('input', event => { rememberSelection(); record(event); });
+  canvas.addEventListener('input', event => {
+    rememberSelection();
+    record(event);
+    if (event.data !== '+' || event.isComposing || event.inputType !== 'insertText') return;
+    const caret = state?.range;
+    const node = caret?.startContainer, offset = caret?.startOffset;
+    if (!caret?.collapsed || node?.nodeType !== 3 || offset < 1 ||
+        node.data[offset - 1] !== '+' || (offset > 1 && !/\s/u.test(node.data[offset - 2])) ||
+        node.parentElement?.closest('code')) return;
+    const trigger = caret.cloneRange();
+    trigger.setStart(node, offset - 1);
+    void openMention(trigger);
+  });
   canvas.addEventListener('keydown', event => {
     nextParagraph(event);
     if ((!event.ctrlKey && !event.metaKey) || event.altKey || event.shiftKey) return;
