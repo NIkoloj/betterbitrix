@@ -16,7 +16,7 @@ if (from < 0 || to < from || normalized.lastIndexOf(begin) !== from || normalize
   throw Error('Expected one generated chat editor section in BetterBitrix.user.js');
 }
 
-const modules = ['core', 'disk', 'viewer', 'composer', 'settings', 'examples', 'work-emoji', 'styles', 'editor'].map(name =>
+const modules = ['core', 'disk', 'viewer', 'composer', 'settings', 'examples', 'work-emoji', 'templates', 'styles', 'editor'].map(name =>
   fs.readFileSync(path.join(__dirname, 'editor', name + '.js'), 'utf8').replace(/\r\n/g, '\n').trimEnd()
 );
 

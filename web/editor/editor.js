@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const { core, disk, composer, settings, examples, workEmoji, sheet, darkSheet } = editorModules;
+  const { core, disk, composer, settings, examples, workEmoji, templateLibrary, sheet, darkSheet } = editorModules;
   const origin = location.origin;
   const mounts = new Map();
   const memory = new Map();
@@ -55,24 +55,32 @@
   const dialog = element('dialog');
   dialog.setAttribute('aria-labelledby', 'editor-title');
   const mentionPortal = element('div', { slot: 'native-mention-picker' });
-  mentionPortal.style.cssText = 'position:fixed;top:0;left:0;z-index:1000';
+  mentionPortal.dataset.betterbitrixMentionPortal = '';
+  mentionPortal.style.cssText = 'position:fixed;inset:0;z-index:1000;pointer-events:none';
+  const mentionAnchor = element('span', { className:'bb-native-mention-anchor' });
+  mentionAnchor.style.cssText = 'position:absolute;display:block;width:1px;pointer-events:none';
+  mentionAnchor.setAttribute('aria-hidden','true');
+  const mentionPortalStyle = element('style', { textContent:
+    '[data-betterbitrix-mention-portal] > :not(.bb-native-mention-anchor){pointer-events:auto}' });
+  document.head.append(mentionPortalStyle);
   const mentionSlot = element('slot', { name: 'native-mention-picker' });
   host.append(mentionPortal);
   const frame = element('div', { className: 'frame' });
   const header = element('header');
   const settingsToggle = button('Настройки', 'settings');
   settingsToggle.setAttribute('aria-controls', 'editor-settings');
-  header.append(element('h2', { id: 'editor-title', textContent: 'Редактор сообщения' }),
-    group(settingsToggle, button('', 'close', 'close', 'Закрыть')));
+  const headerActions = group(settingsToggle, button('', 'close', 'close', 'Закрыть'));
+  header.append(element('h2', { id: 'editor-title', className:'sr-only', textContent: 'Редактор сообщения' }), headerActions);
 
   const center = element('div', { className: 'center' });
-  const nav = element('nav', { className: 'bar' });
+  const nav = element('nav', { className:'mode-switch' });
   const tabs = group(button('Редактор', 'visual', 'tab'), button('Предпросмотр', 'preview', 'tab'), button('BBCode', 'source', 'tab'));
   const widths = group(button('Широкий', 'wide', 'width'), button('Узкий', 'narrow', 'width'));
   const clearEditor = button('Очистить', 'clear-editor', 'clear-editor', 'Очистить поле (можно отменить)');
-  nav.append(tabs, widths, clearEditor);
+  nav.append(tabs, widths);
+  header.insertBefore(nav, headerActions);
 
-  const toolbar = element('div', { className: 'bar toolbar' });
+  const toolbar = element('div', { className:'toolbar selection-toolbar', hidden:true });
   toolbar.setAttribute('aria-label', 'Форматирование');
   const styles = [['B', 'bold', 'Жирный'], ['I', 'italic', 'Курсив'], ['U', 'underline', 'Подчёркнутый'], ['S', 'strikeThrough', 'Зачёркнутый']];
   const styleMenu = element('details', { className: 'style-menu' });
@@ -112,15 +120,44 @@
     }
     accent.append(options);
   }
-  const extras = select('Дополнительное форматирование', [['', 'Ещё'], ['link', 'Ссылка'], ['quote', 'Цитата'],
-    ['bullet', '• Список'], ['number', '1. Список'], ['todo', '□ Задачи'], ['done', '✓ Выполнено'], ['separator', 'Разделитель'], ['code', 'Код']]);
   const colorToggle = button('Цвет', 'palette');
-  const secondary = group(button('Ссылка', 'link'), button('Цитата', 'quote'), button('• Список', 'bullet'), button('1. Список', 'number'), button('―', 'separator', 'icon', 'Разделитель'));
-  secondary.classList.add('secondary');
   const mentionToggle = button('+ Сотрудник', 'mention', '', 'Упомянуть сотрудника');
   mentionToggle.setAttribute('aria-haspopup', 'dialog');
   mentionToggle.setAttribute('aria-expanded', 'false');
-  const workToggle = button('Рабочие эмодзи', 'work-emoji');
+  const templateToggle = button('Шаблоны', 'template-library');
+  templateToggle.setAttribute('aria-controls', 'editor-template-library');
+  templateToggle.setAttribute('aria-expanded', 'false');
+  const templatePanel = element('aside', { id:'editor-template-library', className:'template-library', hidden:true });
+  templatePanel.setAttribute('aria-label', 'Библиотека шаблонов');
+  const categoryChoices = Object.entries(templateLibrary.categories);
+  const templateScope = select('Группа шаблонов', [['', 'Все'], ...categoryChoices, ['own', 'Мои']]);
+  const templateQuery = field('input', 'Поиск шаблонов', { type:'search', placeholder:'Найти шаблон…', maxLength:60, autocomplete:'off' });
+  const templateSave = button('Сохранить', 'template-create', '', 'Сохранить текущий черновик как шаблон');
+  const templateList = element('div', { className:'template-list' });
+  const templateStatus = element('p', { className:'template-status' });
+  templateStatus.setAttribute('role', 'status');
+  const templateForm = element('form', { className:'template-form', hidden:true });
+  const templateName = field('input', 'Название шаблона', { type:'text', placeholder:'Название шаблона', maxLength:60, required:true, autocomplete:'off' });
+  const templateCategory = select('Категория своего шаблона', categoryChoices);
+  const templateUseDraft = field('input', 'Обновить текст из редактора', { type:'checkbox' });
+  const templateUseDraftLabel = element('label');
+  templateUseDraftLabel.append(templateUseDraft, ' Обновить текст из редактора');
+  const templateSubmit = button('Сохранить', 'template-submit');
+  templateSubmit.type = 'submit';
+  const templateRemove = button('Удалить', 'template-remove');
+  templateForm.append(templateName, templateCategory, templateUseDraftLabel, templateSubmit, button('Отмена', 'template-cancel'), templateRemove);
+  const templateHeading = element('div', { className:'template-heading' });
+  templateHeading.append(element('h3', { textContent:'Библиотека' }),
+    button('×', 'template-close', 'template-close', 'Скрыть библиотеку'));
+  const templateFilters = group(templateQuery, templateScope);
+  templateFilters.classList.add('template-filters');
+  const templateTools = group(accent, templateSave);
+  templateTools.classList.add('template-tools');
+  const templateToolbar = element('div', { className:'template-toolbar' });
+  templateToolbar.append(templateHeading, templateFilters, templateTools, templateForm, templateStatus);
+  templatePanel.append(templateToolbar, templateList);
+  headerActions.prepend(templateToggle);
+  const workToggle = button('Эмодзи', 'work-emoji', '', 'Рабочие эмодзи');
   workToggle.setAttribute('aria-controls', 'editor-work-emoji');
   workToggle.setAttribute('aria-expanded', 'false');
   const workBar = element('section', { id: 'editor-work-emoji', className: 'work-emoji-bar', hidden: true });
@@ -130,12 +167,111 @@
   });
   const workGrid = element('div', { className: 'work-emoji-grid' });
   workBar.append(workFilter, workGrid);
-  toolbar.append(
-    group(button('↶', 'undo', 'icon', 'Отменить'), button('↷', 'redo', 'icon', 'Повторить')),
-    group(styleMenu, ...styles.map(([label, action, title]) => button(label, action, `icon ${action}`, title)), colorToggle),
-    secondary,
-    group(button('Изображения', 'media'), mentionToggle, workToggle, accent, extras)
-  );
+  const linkToggle = button('Ссылка', 'link');
+  const quoteToggle = button('❞', 'quote', 'icon', 'Цитата');
+  toolbar.append(...styles.map(([label, action, title]) => button(label, action, `icon ${action}`, title)), linkToggle, quoteToggle, colorToggle, styleMenu);
+  const commandControls = element('div', { hidden:true });
+  commandControls.append(button('↶', 'undo', 'icon', 'Отменить'), button('↷', 'redo', 'icon', 'Повторить'),
+    clearEditor, button('Изображения', 'media'), mentionToggle, workToggle);
+  const commandsToggle = button('Ещё ▾', 'editor-commands', 'commands-toggle', 'Команды редактора');
+  commandsToggle.setAttribute('aria-controls', 'editor-command-palette');
+  commandsToggle.setAttribute('aria-expanded', 'false');
+  // Visible shortcuts and the command palette invoke the same editor actions.
+  const quickBar = element('div', { className:'quick-toolbar' });
+  quickBar.setAttribute('role','toolbar');
+  quickBar.setAttribute('aria-label','Инструменты редактора');
+  quickBar.setAttribute('aria-orientation','horizontal');
+  const quickIcons = {
+    undo:'<path d="M8 5 3 10l5 5M3 10h10a5 5 0 0 1 5 5v2"/>',
+    redo:'<path d="m16 5 5 5-5 5m5-5H11a5 5 0 0 0-5 5v2"/>',
+    palette:'<path d="m5 17 5-12h2l5 12M7 13h8m-11 7h16"/>',
+    link:'<path d="M10 13.9a3.4 3.4 0 0 0 4.8 0l3.6-3.6a3.4 3.4 0 0 0-4.8-4.8l-1.6 1.6m2 3a3.4 3.4 0 0 0-4.8 0l-3.6 3.6a3.4 3.4 0 0 0 4.8 4.8l1.6-1.6"/>',
+    media:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m4 17 5-5 3 3 3-4 5 6"/>',
+    mention:'<circle cx="11" cy="11.5" r="3.1"/><path d="M14.2 8.4v5a2 2 0 0 0 4 0v-2a7 7 0 1 0-2.9 5.5"/>',
+    'work-emoji':'<circle cx="12" cy="12" r="8"/><path d="M8.5 13.5c1.8 2.5 5.2 2.5 7 0M9 10h.1m5.8 0h.1"/>',
+    quote:'<path d="M6 9h4v4H6zm8 0h4v4h-4zM10 13c0 2-1 3-2.5 4M18 13c0 2-1 3-2.5 4"/>',
+    bullet:'<path d="M9 6h11M9 12h11M9 18h11M4 6h.1M4 12h.1M4 18h.1"/>',
+    number:'<path d="M10 6h10M10 12h10M10 18h10M4 5l1-1v4M3.5 11a1.5 1.5 0 1 1 2.4 1.2L3.5 14h3M3.5 17h2.7l-1.6 1.5c2.6-.3 2.2 2.8-1 2"/>',
+    separator:'<path d="M4 12h16"/>'
+  };
+  const makeQuick = (action, label, glyph = '') => {
+    const node = button(glyph, 'quick-tool', 'quick-button', label);
+    node.dataset.quick = action;
+    if (quickIcons[action]) node.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24">' + quickIcons[action] + '</svg>';
+    if (['bold','italic','underline','strikeThrough'].includes(action)) {
+      node.classList.add(action);
+      node.setAttribute('aria-pressed','false');
+    }
+    return node;
+  };
+  const quickGroup = (label, ...controls) => {
+    const node = element('div',{ className:'quick-group' });
+    node.setAttribute('role','group');
+    node.setAttribute('aria-label',label);
+    node.append(...controls);
+    return node;
+  };
+  const quickStyle = select('Стиль абзаца', [
+    ['', 'Стиль'], ['normal','Обычный'], ['heading','Заголовок'], ['section','Раздел'], ['caption','Подпись']
+  ]);
+  quickStyle.className = 'quick-style';
+  const quickSize = select('Размер текста', [['','Размер'], ...Array.from({ length:23 }, (_, i) => [String(i+8), String(i+8) + ' px'])]);
+  quickSize.className = 'quick-size';
+  const quickColor = makeQuick('palette','Цвет текста');
+  quickColor.classList.add('quick-labeled');
+  quickColor.append(element('span',{ textContent:'Цвет' }));
+  const historyTools = quickGroup('История',makeQuick('undo','Отменить'),makeQuick('redo','Повторить'));
+  const textTools = quickGroup('Форматирование',quickStyle,quickSize,
+    ...styles.map(([glyph,action,label])=>makeQuick(action,label,glyph)),
+    quickColor,makeQuick('bullet','Маркированный список'),makeQuick('number','Нумерованный список'),
+    makeQuick('quote','Цитата'),makeQuick('separator','Разделитель'));
+  const insertTools = quickGroup('Вставка',makeQuick('link','Ссылка'),makeQuick('media','Изображения'),
+    makeQuick('mention','Упомянуть сотрудника'),makeQuick('work-emoji','Рабочие эмодзи'));
+  quickBar.append(historyTools,textTools,insertTools,quickGroup('Другие действия',commandsToggle));
+  historyTools.firstElementChild.tabIndex = 0;
+  for (const control of [...quickBar.querySelectorAll('button,select')].slice(1)) control.tabIndex = -1;
+
+  function quickAvailability(mode) {
+    utilityStrip.hidden = mode === 'preview';
+    textTools.hidden = insertTools.hidden = mode !== 'visual';
+    if (utilityStrip.hidden) return;
+    const available = quickFocusable();
+    if (!available.some(node=>node.tabIndex===0)) quickFocusAt(available[0]);
+  }
+  function quickFocusable() {
+    return [...quickBar.querySelectorAll('button,select')].filter(el=>!el.disabled && !el.closest('[hidden]'));
+  }
+  function quickFocusAt(node, focus = false) {
+    if (!node) return;
+    for (const el of quickBar.querySelectorAll('button,select')) el.tabIndex = el === node ? 0 : -1;
+    if (focus) node.focus();
+  }
+  function refreshQuickFormatting() {
+    const selected = getSelection();
+    const available = state?.mode==='visual' && state.ready && !!selected?.anchorNode && canvas.contains(selected.anchorNode);
+    for (const node of textTools.querySelectorAll('[aria-pressed]')) {
+      let active = false;
+      if (available) {
+        try { active = document.queryCommandState(node.dataset.quick); } catch { /* Browser-specific formatting state. */ }
+      }
+      node.setAttribute('aria-pressed',String(active));
+    }
+  }
+
+  const commandPanel = element('section', { id:'editor-command-palette', className:'command-palette', hidden:true });
+  commandPanel.setAttribute('aria-label', 'Команды редактора');
+  const commandQuery = field('input', 'Поиск команды', { type:'search', placeholder:'Ссылка, галерея, список…', autocomplete:'off' });
+  const commandList = element('div', { className:'command-list' });
+  const commandHint = element('small', { textContent:'↑ ↓ выбор · Enter выполнить · Esc закрыть' });
+  commandPanel.append(commandQuery, commandList, commandHint);
+  const commandGroups = [
+    ['Вставить', [['link','Ссылка','url'],['media','Изображения','картинка фото галерея'],['mention','Упомянуть сотрудника','имя тег'],['work-emoji','Рабочие эмодзи','jira miro смайл'],['quote','Цитата','блок']]],
+    ['Формат', [['style-heading','Заголовок','стиль h1'],['style-normal','Обычный текст','без размера'],['bullet','Маркированный список','буллет'],['number','Нумерованный список','цифры'],['todo','Пункты задач','чеклист'],['done','Отметить выполненным','чеклист'],['separator','Разделитель','линия'],['code','Блок кода','моноширинный code']]],
+    ['Черновик', [['undo','Отменить','ctrl z undo'],['redo','Повторить','redo'],['clear-editor','Очистить поле','удалить текст']]]
+  ];
+  let commandTrigger = null;
+  let commandPositionAnchor = null;
+  let activeCommand = 0;
   const paletteBar = element('div', { className: 'inline-form palette', hidden: true });
   for (const { title, color } of core.palette) {
     const swatch = button(title, 'swatch', 'swatch');
@@ -196,7 +332,9 @@
   previewArea.append(preview, element('p', { className: 'preview-note', textContent: 'Приблизительный вид. Размер превью и перенос изображений зависят от клиента Битрикс24.' }));
   workspace.append(canvas, source, previewArea);
   const editorChrome = element('div', { className: 'editor-chrome' });
-  editorChrome.append(nav, toolbar, workBar, paletteBar, urlBar);
+  editorChrome.append(toolbar);
+  const editorPopups = element('div', { className:'editor-popups' });
+  editorPopups.append(workBar, paletteBar, urlBar);
   center.append(diskBar, settingsPanel, workspace);
 
   const footer = element('footer');
@@ -213,7 +351,11 @@
   draftPicker.append(draftSummary, draftList);
   draftPicker.hidden = true;
   footer.append(status, group(recover, draftPicker, apply, send));
-  frame.append(header, editorChrome, center, delivery, footer);
+  const utilityStrip = element('div', { className:'utility-strip' });
+  utilityStrip.append(quickBar, editorPopups);
+  const editorMain = element('div', { className:'editor-main' });
+  editorMain.append(header, utilityStrip, center, delivery, footer, editorChrome, commandPanel, commandControls);
+  frame.append(editorMain, templatePanel);
   dialog.append(frame, mentionSlot);
   shadow.append(dialog, handoffNotice);
   document.body.append(host);
@@ -312,12 +454,279 @@
     workGrid.replaceChildren(...(choices.length ? choices : [element('span', { textContent: 'Ничего не найдено.' })]));
   }
 
+  function closeCommands(focus = false) {
+    if (commandPanel.hidden) return;
+    commandPanel.hidden = true;
+    commandTrigger = null;
+    const anchor = commandPositionAnchor?.button;
+    commandPositionAnchor = null;
+    commandsToggle.setAttribute('aria-expanded', 'false');
+    if (focus) {
+      if (anchor?.isConnected) anchor.focus({ preventScroll:true });
+      else if (state?.mode === 'source') source.focus();
+      else restoreSelection();
+    }
+  }
+
+  function renderCommands() {
+    const words = commandQuery.value.toLocaleLowerCase('ru').replace(/ё/g,'е').trim().split(/\s+/u).filter(Boolean);
+    let nextIndex = 0;
+    const groups = commandGroups.flatMap(([label, entries]) => {
+      if (state?.mode === 'source' && label !== 'Черновик') return [];
+      const matches = entries.filter(row => words.every(word => (label + ' ' + row.join(' ')).toLocaleLowerCase('ru').replace(/ё/g,'е').includes(word)));
+      if (!matches.length) return [];
+      const section = element('div', { className:'command-group' });
+      section.append(element('p', { textContent:label }));
+      for (const [action, title] of matches) {
+        const node = button(title, 'run-command', 'command-item');
+        node.dataset.command = action;
+        node.setAttribute('aria-current', String(nextIndex++ === activeCommand));
+        section.append(node);
+      }
+      return [section];
+    });
+    commandList.replaceChildren(...(groups.length ? groups : [element('p', { textContent:'Нет такой команды.' })]));
+  }
+
+  function rangeAnchor(range) {
+    if (!range || !canvas.contains(range.commonAncestorContainer)) return null;
+    const rect = range.getBoundingClientRect();
+    return rect.height > 0 ? rect : null;
+  }
+
+  function positionCommands() {
+    if (commandPanel.hidden || !commandPositionAnchor) return;
+    const { button: anchorButton, range, caret } = commandPositionAnchor;
+    const area = editorMain.getBoundingClientRect();
+    const writing = center.getBoundingClientRect();
+    const buttonRect = anchorButton?.getBoundingClientRect();
+    const anchor = (buttonRect?.height ? buttonRect : null) ?? rangeAnchor(range) ??
+      { left:writing.left + 18, right:writing.left + 18, top:writing.top + 16, bottom:writing.top + 34 };
+    const inset = 8, gap = 6;
+    const width = Math.min(caret ? 272 : 322, Math.max(100, writing.width - inset * 2));
+    const maxHeight = caret ? 180 : 260;
+    const belowStart = Math.max(writing.top + 4, anchor.bottom + gap);
+    const aboveEnd = Math.min(writing.bottom - 4, anchor.top - gap);
+    const below = Math.max(0, writing.bottom - inset - belowStart);
+    const above = Math.max(0, aboveEnd - writing.top - inset);
+    const flip = caret && below < maxHeight && above > below;
+    const room = flip ? above : below;
+    const height = Math.min(maxHeight, Math.max(46, room));
+    const x = Math.max(writing.left + inset, Math.min(writing.right - width - inset, anchor.left));
+    commandPanel.style.width = width + 'px';
+    commandPanel.style.maxHeight = height + 'px';
+    commandPanel.style.left = x - area.left + 'px';
+    const y = flip ? aboveEnd - commandPanel.offsetHeight : belowStart;
+    commandPanel.style.top = Math.max(writing.top + 4, Math.min(writing.bottom - commandPanel.offsetHeight - 4, y)) - area.top + 'px';
+    commandPanel.dataset.placement = flip ? 'above' : 'below';
+  }
+
+  function openCommands(trigger = null, anchorButton = null) {
+    if (!state?.ready || state.transferring || state.mode === 'preview') return;
+    if (!commandPanel.hidden) { closeCommands(true); return; }
+    closeWork();
+    closeUrl();
+    closeMention();
+    paletteBar.hidden = true;
+    colorToggle.setAttribute('aria-expanded', 'false');
+    styleMenu.open = false;
+    commandTrigger = trigger;
+    commandPositionAnchor = { button:anchorButton, range:trigger ?? state.range?.cloneRange(), caret:!anchorButton };
+    commandPanel.classList.toggle('at-caret', !anchorButton);
+    commandQuery.value = '';
+    activeCommand = 0;
+    commandPanel.hidden = false;
+    toolbar.hidden = true;
+    commandsToggle.setAttribute('aria-expanded', 'true');
+    renderCommands();
+    commandList.scrollTop = 0;
+    positionCommands();
+    commandQuery.focus({ preventScroll:true });
+  }
+
+  function runCommand(action) {
+    if (commandPanel.hidden || !state?.ready || state.mode === 'preview' ||
+        (state.mode === 'source' && !['undo','redo','clear-editor'].includes(action))) return;
+    const owner = state;
+    if (location.href !== owner.location || composer.context(window, owner.native) !== owner.key ||
+        composer.account(window) !== owner.account || !composer.composers(document).includes(owner.native)) {
+      closeCommands();
+      say('Диалог изменился. Откройте редактор снова.', true);
+      return;
+    }
+    const trigger = commandTrigger;
+    closeCommands();
+    if (trigger && canvas.contains(trigger.commonAncestorContainer) && trigger.toString() === '/') {
+      trigger.deleteContents();
+      trigger.collapse(true);
+      state.range = trigger;
+      restoreSelection();
+      record();
+    }
+    if (action === 'style-heading' || action === 'style-normal') { lineStyle(action.slice(6)); return; }
+    if (action === 'code') { lineStyle('code'); return; }
+    if (['bullet','number','todo','done','separator'].includes(action)) { lineAction(action); return; }
+    const target = [...commandControls.querySelectorAll('button'), linkToggle, quoteToggle].find(button => button.dataset.action === action);
+    target?.click();
+  }
+
+  let toolbarFrame = 0;
+  function syncSelectionToolbar() {
+    if (toolbarFrame) return;
+    toolbarFrame = requestAnimationFrame(() => {
+      toolbarFrame = 0;
+      if (!dialog.open || !state?.ready || state.mode !== 'visual' || !commandPanel.hidden) {
+        toolbar.hidden = true;
+        return;
+      }
+      if (!toolbar.hidden && (toolbar.contains(shadow.activeElement) || styleMenu.open)) return;
+      const selection = getSelection();
+      const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+      if (!range || range.collapsed || !canvas.contains(range.commonAncestorContainer) ||
+          shadow.activeElement !== canvas || !range.toString().trim()) {
+        toolbar.hidden = true;
+        return;
+      }
+      const text = range.getBoundingClientRect(), within = center.getBoundingClientRect(), area = editorMain.getBoundingClientRect();
+      if (!text.width || text.bottom < within.top || text.top > within.bottom) {
+        toolbar.hidden = true;
+        return;
+      }
+      toolbar.hidden = false;
+      const width = toolbar.offsetWidth, height = toolbar.offsetHeight;
+      const x = Math.max(8, Math.min(area.width - width - 8, (text.left + text.right - width) / 2 - area.left));
+      const above = text.top - height - 8;
+      const y = above >= within.top + 2 ? above : Math.min(within.bottom - height - 4, text.bottom + 8);
+      toolbar.style.left = x + 'px';
+      toolbar.style.top = Math.max(within.top + 2, y) - area.top + 'px';
+    });
+  }
+
+  function closeTemplatePanel(focus = false) {
+    if (templatePanel.hidden) return;
+    templatePanel.hidden = true;
+    dialog.removeAttribute('data-library-open');
+    if (state) state.templateTrial = null;
+    templateToggle.setAttribute('aria-expanded', 'false');
+    templateForm.hidden = true;
+    templateForm.dataset.templateId = '';
+    if (focus) templateToggle.focus({ preventScroll:true });
+  }
+
+  function templateNotice(message, error = false) {
+    templateStatus.textContent = message;
+    templateStatus.toggleAttribute('data-error', error);
+  }
+
+  function userTemplates() {
+    try { return templateLibrary.load(window.localStorage, state?.account); }
+    catch {
+      templateNotice('Не удалось прочитать свои шаблоны. Готовые по-прежнему доступны.', true);
+      return [];
+    }
+  }
+
+  function renderTemplates() {
+    if (templatePanel.hidden) return;
+    const entries = templateLibrary.filter(userTemplates(), templateScope.value, templateQuery.value);
+    const children = entries.map(item => {
+      const row = element('div', { className:'template-row' });
+      const insert = button('', 'template-insert', 'template-open', 'Вставить: ' + item.title);
+      insert.dataset.templateId = item.id;
+      insert.append(element('strong', { textContent:item.title }),
+        element('small', { textContent:item.detail ?? templateLibrary.categories[item.category] }));
+      row.append(insert);
+      if (item.own) {
+        const edit = button('Изменить', 'template-edit', '', 'Изменить: ' + item.title);
+        edit.dataset.templateId = item.id;
+        row.append(edit);
+      }
+      return row;
+    });
+    templateList.replaceChildren(...(children.length ? children : [
+      element('p', { textContent:templateScope.value === 'own' && !templateQuery.value ?
+        'Здесь будут твои шаблоны. Сохрани текущий черновик, чтобы добавить первый.' : 'Ничего не найдено.' })
+    ]));
+  }
+
+  function templateEntry(id) {
+    return templateLibrary.builtins.find(item => item.id === id) ?? userTemplates().find(item => item.id === id);
+  }
+
+  function validTemplateSession() {
+    return state?.ready && state.mode === 'visual' && !state.transferring &&
+      location.href === state.location && composer.account(window) === state.account &&
+      composer.context(window, state.native) === state.key && composer.composers(document).includes(state.native);
+  }
+
+  function insertTemplate(item) {
+    if (!item || !validTemplateSession()) return;
+    const before = value();
+    const trial = state.templateTrial;
+    const replacing = trial?.inserted === before;
+    const original = replacing ? trial.original : before;
+    const prefix = original.trim() ? original + '\n\n' : '';
+    const combined = prefix + item.text;
+    if (combined.length > 20000) {
+      templateNotice('Шаблон не влезает в черновик. Сократи текст перед вставкой.', true);
+      return;
+    }
+    state.history.stopGrouping();
+    record();
+    setVisual(combined);
+    canvas.focus();
+    if (!item.own) {
+      const row = prefix ? prefix.split('\n').length : 1;
+      const title = canvas.children[row];
+      if (title) {
+        const range = document.createRange();
+        range.selectNodeContents(title);
+        state.range = range;
+      }
+    }
+    restoreSelection();
+    record();
+    state.history.stopGrouping();
+    state.templateTrial = { original, inserted:combined };
+    templateNotice(item.title + ': другой шаблон заменит этот пример, пока он не отредактирован.');
+    say(replacing ? 'Заменил только вставленный шаблон.' : 'Шаблон вставлен в черновик.');
+  }
+
+  function showTemplateForm(item = null) {
+    if (!validTemplateSession() || !state.account) {
+      templateNotice('Сохранение своих шаблонов доступно после входа в Битрикс.', true);
+      return;
+    }
+    if (!item && !value().trim()) {
+      templateNotice('Сначала напиши сообщение или вставь готовый шаблон.', true);
+      return;
+    }
+    templateForm.dataset.templateId = item?.id ?? '';
+    templateName.value = item?.title ?? '';
+    templateCategory.value = item?.category ?? (Object.hasOwn(templateLibrary.categories, templateScope.value) ? templateScope.value : 'team');
+    templateUseDraft.checked = false;
+    templateUseDraftLabel.hidden = !item;
+    templateRemove.hidden = !item;
+    templateRemove.textContent = 'Удалить';
+    templateRemove.dataset.confirm = '';
+    templateForm.hidden = false;
+    templateNotice(item ? 'Можно изменить название и группу или взять текст из редактора.' : 'Сохраняется текст из редактора. Сообщение не отправляется.');
+    templateName.focus();
+  }
+
+  function templateDraftText() {
+    const text = value().trim();
+    if (!text || text.length > templateLibrary.bodyLimit) throw Error('Для шаблона нужен текст длиной до 12 000 символов.');
+    if (/\[disk=\d+\]/i.test(text)) throw Error('Убери отдельные вложения Диска. В шаблоне можно сохранить ссылки на материалы.');
+    return core.outgoing(text, knownAttachments(), origin, state.known);
+  }
+
   function closeWork(focus = false) {
     if (workBar.hidden) return;
     workBar.hidden = true;
     workToggle.setAttribute('aria-expanded', 'false');
     workGrid.replaceChildren();
-    if (focus) workToggle.focus({ preventScroll: true });
+    if (focus) restoreSelection();
   }
 
   function insertWork(item) {
@@ -367,7 +776,7 @@
       composer.account(window) === owner.account && composer.composers(document).includes(owner.native);
   }
 
-  async function openMention(triggerRange = null) {
+  async function openMention(triggerRange = null, anchorButton = null) {
     if (!state?.ready || state.transferring || state.mode !== 'visual') return;
     if (mentionPicker) { closeMention(true); return; }
     if (!mentionContext(state) || !state.account) { say('Откройте редактор из нужного чата.', true); return; }
@@ -388,8 +797,18 @@
       const Native = window.BX?.UI?.EntitySelector?.Dialog;
       if (mentionPicker !== picker) return;
       if (typeof Native !== 'function' || !mentionContext(picker.owner)) { fail(); return; }
+      const reference = anchorButton?.getBoundingClientRect();
+      const bounds = reference?.height ? reference : rangeAnchor(triggerRange ?? picker.range);
+      const area = center.getBoundingClientRect();
+      mentionPortal.replaceChildren(mentionAnchor);
+      const viewport = mentionPortal.getBoundingClientRect();
+      const x = bounds?.left ?? area.left + 18;
+      const y = bounds?.top ?? area.top + 10;
+      mentionAnchor.style.left = Math.max(area.left + 4, Math.min(area.right - 4,x)) - viewport.left + 'px';
+      mentionAnchor.style.top = Math.max(8,Math.min(innerHeight - 18,y)) - viewport.top + 'px';
+      mentionAnchor.style.height = Math.min(34,Math.max(14,bounds?.height ?? 20)) + 'px';
       picker.native = new Native({
-        targetNode: mentionToggle,
+        targetNode: mentionAnchor,
         context: 'BETTERBITRIX_EDITOR_MENTION',
         multiple: false,
         enableSearch: true,
@@ -671,10 +1090,13 @@
     const text = value();
     state.history.stopGrouping();
     state.mode = name;
+    closeTemplatePanel();
     closeMention();
     closeWork();
     canvas.hidden = name !== 'visual';
-    toolbar.hidden = name !== 'visual';
+    closeCommands();
+    toolbar.hidden = true;
+    quickAvailability(name);
     source.hidden = name !== 'source';
     previewArea.hidden = name !== 'preview';
     paletteBar.hidden = true;
@@ -900,6 +1322,9 @@
     save();
     for (const local of state.files.values()) URL.revokeObjectURL(local.objectUrl);
     const focus = applied ? state.native : state.launch;
+    closeCommands();
+    toolbar.hidden = true;
+    closeTemplatePanel();
     closeMention();
     closeWork();
     state = null;
@@ -1447,6 +1872,7 @@
   dialog.addEventListener('click', event => {
     if (event.composedPath().includes(mentionPortal)) return;
     if (!styleMenu.contains(event.target)) styleMenu.open = false;
+    if (!commandPanel.contains(event.target) && !commandsToggle.contains(event.target)) closeCommands();
     if (!draftPicker.contains(event.target)) draftPicker.open = false;
     if (!workBar.contains(event.target) && !workToggle.contains(event.target)) closeWork();
     const control = event.target.closest('button[data-action]');
@@ -1491,6 +1917,67 @@
       case 'wide': case 'narrow': preview.toggleAttribute('data-narrow', action === 'narrow'); mode('preview'); break;
       case 'quote': case 'bullet': case 'number': case 'separator': lineAction(action); break;
       case 'link': case 'media': showUrl(action); break;
+      case 'quick-tool': {
+        const tool = control.dataset.quick;
+        if (state.transferring) break;
+        if (['bullet','number','separator'].includes(tool)) lineAction(tool);
+        else if (tool === 'mention') void openMention(null, control);
+        else {
+          const target = [...toolbar.querySelectorAll('button'), ...commandControls.querySelectorAll('button')]
+            .find(node=>node.dataset.action===tool);
+          target?.click();
+        }
+        refreshQuickFormatting();
+        break;
+      }
+      case 'editor-commands': openCommands(null, control); break;
+      case 'run-command': runCommand(control.dataset.command); break;
+      case 'template-library':
+        if (!templatePanel.hidden) { closeTemplatePanel(true); break; }
+        if (!validTemplateSession()) break;
+        closeMention();
+        closeWork();
+        closeUrl();
+        paletteBar.hidden = true;
+        colorToggle.setAttribute('aria-expanded', 'false');
+        templateQuery.value = '';
+        templateScope.value = '';
+        templateSave.disabled = !state.account;
+        templatePanel.hidden = false;
+        dialog.setAttribute('data-library-open', '');
+        templateToggle.setAttribute('aria-expanded', 'true');
+        templateNotice('Выбери пример. Перед отправкой проверь время, ссылки и контакты.');
+        renderTemplates();
+        templateQuery.focus({ preventScroll:true });
+        break;
+      case 'template-close': closeTemplatePanel(true); break;
+      case 'template-insert': insertTemplate(templateEntry(control.dataset.templateId)); break;
+      case 'template-create': showTemplateForm(); break;
+      case 'template-edit': {
+        const item = templateEntry(control.dataset.templateId);
+        if (item?.own) showTemplateForm(item);
+        break;
+      }
+      case 'template-cancel':
+        templateForm.hidden = true;
+        templateNotice('');
+        templateQuery.focus();
+        break;
+      case 'template-remove':
+        if (!validTemplateSession() || !templateForm.dataset.templateId) break;
+        if (!templateRemove.dataset.confirm) {
+          templateRemove.dataset.confirm = 'true';
+          templateRemove.textContent = 'Подтвердить удаление';
+          break;
+        }
+        try {
+          templateLibrary.remove(window.localStorage, state.account, templateForm.dataset.templateId);
+          templateForm.hidden = true;
+          templateNotice('Шаблон удалён. Черновик не изменился.');
+          renderTemplates();
+          templateQuery.focus();
+        } catch { templateNotice('Не удалось удалить свой шаблон.', true); }
+        break;
       case 'mention': void openMention(); break;
       case 'work-emoji':
         if (!workBar.hidden) { closeWork(); break; }
@@ -1593,8 +2080,69 @@
       }
     }
   });
+  quickBar.addEventListener('focusin', event => {
+    if (quickFocusable().includes(event.target)) quickFocusAt(event.target);
+  });
+  quickBar.addEventListener('keydown', event => {
+    if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey ||
+        (event.target.matches('select') && ['Home','End'].includes(event.key))) return;
+    const controls = quickFocusable();
+    const index = controls.indexOf(event.target);
+    if (index < 0) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? controls.length - 1 :
+      (index + (event.key === 'ArrowRight' ? 1 : -1) + controls.length) % controls.length;
+    quickFocusAt(controls[next], true);
+  });
+  quickBar.addEventListener('mousedown', event => {
+    if (event.target.closest('button')) event.preventDefault();
+  });
+  quickStyle.addEventListener('change', () => {
+    const style = quickStyle.value;
+    quickStyle.value = '';
+    if (style && state?.ready && state.mode === 'visual' && !state.transferring) lineStyle(style);
+  });
+  quickSize.addEventListener('change', () => {
+    const size = quickSize.value;
+    quickSize.value = '';
+    if (!size || !state?.ready || state.mode !== 'visual' || state.transferring) return;
+    if (state.range && !state.range.collapsed) formatSelection('fontSize', size + 'px');
+    else lineStyle(size);
+  });
   toolbar.addEventListener('mousedown', event => { if (event.target.closest('button')) event.preventDefault(); });
   dialog.addEventListener('pointerdown', rememberSelection);
+  templateQuery.addEventListener('input', renderTemplates);
+  templateScope.addEventListener('change', () => {
+    templateForm.hidden = true;
+    templateNotice('');
+    renderTemplates();
+  });
+  templateForm.addEventListener('submit', event => {
+    event.preventDefault();
+    if (!validTemplateSession()) {
+      templateNotice('Диалог изменился. Открой редактор снова.', true);
+      return;
+    }
+    const id = templateForm.dataset.templateId || null;
+    try {
+      const text = !id || templateUseDraft.checked ? templateDraftText() : undefined;
+      templateLibrary.save(window.localStorage, state.account, {
+        id, title:templateName.value, category:templateCategory.value, text
+      });
+      templateForm.hidden = true;
+      templateScope.value = 'own';
+      templateQuery.value = '';
+      templateNotice('Шаблон сохранён в «Мои» в этом браузере.');
+      renderTemplates();
+      templateQuery.focus();
+    } catch (error) { templateNotice(error.message || 'Не удалось сохранить шаблон.', true); }
+  });
+  templatePanel.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeTemplatePanel(true);
+  });
   workFilter.addEventListener('input', renderWorkChoices);
   workBar.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
@@ -1603,7 +2151,36 @@
       closeWork(true);
     }
   });
-  document.addEventListener('selectionchange', rememberSelection);
+  document.addEventListener('selectionchange', () => { rememberSelection(); refreshQuickFormatting(); syncSelectionToolbar(); });
+  center.addEventListener('scroll', () => { syncSelectionToolbar(); positionCommands(); }, { passive:true });
+  quickBar.addEventListener('scroll', positionCommands, { passive:true });
+  canvas.addEventListener('focus', syncSelectionToolbar);
+  canvas.addEventListener('blur', syncSelectionToolbar);
+  window.addEventListener('resize', () => { syncSelectionToolbar(); positionCommands(); });
+  commandQuery.addEventListener('input', () => { activeCommand = 0; renderCommands(); commandList.scrollTop = 0; positionCommands(); });
+  commandPanel.addEventListener('keydown', event => {
+    const items = [...commandList.querySelectorAll('[data-command]')];
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeCommands(true);
+    } else if (['ArrowDown','ArrowUp'].includes(event.key) && items.length) {
+      event.preventDefault();
+      activeCommand = (activeCommand + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items.forEach((item, index) => item.setAttribute('aria-current', String(index === activeCommand)));
+      items[activeCommand].scrollIntoView({ block:'nearest' });
+    } else if (event.key === 'Enter' && event.target === commandQuery && items[activeCommand]) {
+      event.preventDefault();
+      runCommand(items[activeCommand].dataset.command);
+    }
+  });
+  dialog.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'p' &&
+        state?.mode !== 'preview' && !event.composedPath().includes(mentionPortal)) {
+      event.preventDefault();
+      openCommands();
+    }
+  });
   for (const type of ['keydown', 'keyup', 'input', 'paste', 'drop']) {
     dialog.addEventListener(type, event => {
       if (!event.composedPath().includes(mentionPortal)) event.stopPropagation();
@@ -1611,8 +2188,12 @@
   }
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
-    if (mentionPicker) {
+    if (!commandPanel.hidden) {
+      closeCommands(true);
+    } else if (mentionPicker) {
       closeMention(true);
+    } else if (!templatePanel.hidden) {
+      closeTemplatePanel(true);
     } else if (!workBar.hidden) {
       closeWork(true);
     } else if (draftPicker.open) {
@@ -1651,14 +2232,12 @@
     if (id) void uploadFiles();
   });
   accent.addEventListener('change', () => {
-    if (accent.value) preset(...accent.value.split(':'));
+    if (!accent.value) return;
+    if (validTemplateSession()) {
+      state.templateTrial = null;
+      preset(...accent.value.split(':'));
+    }
     accent.value = '';
-  });
-  extras.addEventListener('change', () => {
-    if (extras.value === 'code') lineStyle('code');
-    else if (extras.value === 'link') showUrl('link');
-    else if (extras.value) lineAction(extras.value);
-    extras.value = '';
   });
   picker.addEventListener('change', () => chooseColor(picker.value));
   thumbnails.addEventListener('change', updateMediaForm);
@@ -1667,15 +2246,16 @@
   canvas.addEventListener('input', event => {
     rememberSelection();
     record(event);
-    if (event.data !== '+' || event.isComposing || event.inputType !== 'insertText') return;
+    if (!['+','/'].includes(event.data) || event.isComposing || event.inputType !== 'insertText') return;
     const caret = state?.range;
     const node = caret?.startContainer, offset = caret?.startOffset;
     if (!caret?.collapsed || node?.nodeType !== 3 || offset < 1 ||
-        node.data[offset - 1] !== '+' || (offset > 1 && !/\s/u.test(node.data[offset - 2])) ||
+        node.data[offset - 1] !== event.data || (offset > 1 && !/\s/u.test(node.data[offset - 2])) ||
         node.parentElement?.closest('code')) return;
     const trigger = caret.cloneRange();
     trigger.setStart(node, offset - 1);
-    void openMention(trigger);
+    if (event.data === '/') openCommands(trigger);
+    else void openMention(trigger);
   });
   canvas.addEventListener('keydown', event => {
     nextParagraph(event);

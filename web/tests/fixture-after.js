@@ -233,8 +233,9 @@
     check(event.defaultPrevented, 'formatted paragraph handles Enter');
   }
   function urlForm(text) {
-    root.querySelector('input[aria-label="Адрес ссылки"]').value = text;
-    root.querySelector('form').requestSubmit();
+    const address = root.querySelector('input[aria-label="Адрес ссылки"]');
+    address.value = text;
+    address.closest('form').requestSubmit();
   }
 
   function readStoredDraft(key, value) {
@@ -816,7 +817,8 @@
     check(read() === '[b]Важное[/b]', 'redo restores format', canvas.innerHTML);
 
     const editorScroll = root.querySelector('.center');
-    const editorControls = root.querySelector('.editor-chrome');
+    const editorControls = root.querySelector('.mode-switch');
+    const contextBar = root.querySelector('.selection-toolbar');
     setSource(Array.from({ length: 80 }, (_, i) => `Абзац ${i + 1}`).join('\n'));
     editorScroll.scrollTop = 0;
     const controlsTop = editorControls.getBoundingClientRect().top;
@@ -825,8 +827,14 @@
       editorControls.getBoundingClientRect().bottom < root.querySelector('footer').getBoundingClientRect().top,
       'editor controls stay visible while scrolling a long draft');
     select(textIn(canvas, 'Абзац 80'), 0, 'Абзац 80'.length);
+    await waitFor(() => !contextBar.hidden, 'formatting bar follows a real selection on a scrolled draft');
+    const float = contextBar.getBoundingClientRect(), leftPane = root.querySelector('.editor-main').getBoundingClientRect();
+    check(float.left >= leftPane.left && float.right <= leftPane.right &&
+      float.top >= root.querySelector('.center').getBoundingClientRect().top &&
+      float.bottom <= root.querySelector('footer').getBoundingClientRect().top,
+      'selection tools stay inside the visible editor rather than occupying a header row');
     act('italic');
-    check(read().endsWith('[i]Абзац 80[/i]'), 'pinned toolbar formats the end of a long draft');
+    check(read().endsWith('[i]Абзац 80[/i]'), 'contextual toolbar formats the end of a long draft');
     setSource('[b]Важное[/b]');
     const beforeClear = read();
     const clearEditor = root.querySelector('[data-action="clear-editor"]');
@@ -1252,7 +1260,7 @@
     check(workBar.querySelectorAll('[data-emoji]').length === 1 && workBar.querySelector('[data-emoji=jira] img'),
       'Cyrillic search locates real Jira logo');
     filter.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-    check(workBar.hidden && modal.open && root.activeElement === workToggle, 'Escape closes the picker without closing the editor');
+    check(workBar.hidden && modal.open && root.activeElement === canvas, 'Escape closes the picker without closing the editor');
     act('work-emoji');
     workBar.querySelector('[data-emoji=jira]').click();
     const jira = 'https://jira.atlassian.com/images/64jira.png';
@@ -1295,6 +1303,8 @@
             option.addEventListener('click', () => this.options.events['Item:onSelect']({
               getData: () => ({ item: { getId: () => 47, getTitle: () => 'Анна Лебедева', getEntityId: () => 'user' } })
             }));
+            const anchor = this.options.targetNode.getBoundingClientRect();
+            option.style.cssText = 'position:fixed;left:' + anchor.left + 'px;top:' + (anchor.bottom + 5) + 'px';
             this.options.popupOptions.targetContainer.append(option);
           }
           destroy() { nativeDialogDestroyed++; }
@@ -1342,6 +1352,208 @@
     component.props.dialogId = 'chat519';
     nativeEmployee().click();
     check(read() === 'Этот чат' && !native.value && status().includes('Диалог изменился'), 'native selection is discarded after switching chats');
+    act('close');
+
+    component.props.dialogId = 'chat521';
+    native.value = '';
+    await open();
+    setSource('');
+    await waitFor(() => contextBar.hidden, 'no formatting tools when nothing is selected');
+    const centerRect = root.querySelector('.center').getBoundingClientRect();
+    const canvasRect = canvas.getBoundingClientRect();
+    const topBarRect = root.querySelector('header').getBoundingClientRect();
+    const quickBar = root.querySelector('.quick-toolbar');
+    const strip = quickBar.getBoundingClientRect();
+    const shortcut = action => quickBar.querySelector('[data-quick="' + action + '"]');
+    check(canvasRect.top <= centerRect.top + 2 && canvasRect.bottom >= centerRect.bottom - 2 &&
+      Math.abs(topBarRect.bottom - strip.top) <= 1 && Math.abs(strip.bottom - centerRect.top) <= 1 &&
+      strip.height < 46 && shortcut('media').getBoundingClientRect().width >= 24,
+      'one compact control row leaves the whole remaining editor height available for writing');
+    check(quickBar.getAttribute('role') === 'toolbar' &&
+      ['undo','redo','bold','palette','link','media','mention','work-emoji'].every(action=>shortcut(action)?.getAttribute('aria-label')),
+      'direct controls carry readable labels without requiring slash commands');
+    const undoQuick = shortcut('undo');
+    undoQuick.focus();
+    undoQuick.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
+    check(root.activeElement === shortcut('redo') && shortcut('redo').tabIndex === 0 && undoQuick.tabIndex === -1,
+      'keyboard arrows navigate the visible toolbar with one tab stop');
+    setSource('Кнопка');
+    select(textIn(canvas, 'Кнопка'), 0, 'Кнопка'.length);
+    shortcut('bold').click();
+    check(read() === '[b]Кнопка[/b]', 'toolbar button formats the same saved selection without using slash');
+    shortcut('undo').click();
+    check(read() === 'Кнопка', 'visible undo reuses the same draft history');
+    shortcut('media').click();
+    check(!root.querySelector('input[aria-label="Адрес ссылки"]').closest('form').hidden,
+      'image icon opens the original attachment controls');
+    act('url-cancel');
+    shortcut('work-emoji').click();
+    check(!root.querySelector('#editor-work-emoji').hidden, 'emoji icon opens the existing picker directly');
+    root.querySelector('#editor-work-emoji input').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+    shortcut('mention').click();
+    await waitFor(nativeEmployee, 'visible mention button opens the native employee selector');
+    const mentionButtonRect = shortcut('mention').getBoundingClientRect();
+    const mentionAnchorRect = entityOptions.targetNode.getBoundingClientRect();
+    const mentionPopupRect = nativeEmployee().getBoundingClientRect();
+    check(entityOptions.targetNode.getRootNode() === document && entityOptions.popupOptions.targetContainer.getBoundingClientRect().width > 100 &&
+      Math.abs(mentionAnchorRect.left - mentionButtonRect.left) < 2 && Math.abs(mentionPopupRect.top - mentionButtonRect.bottom) < 8,
+      'native employee picker gets a real light DOM anchor next to the button instead of the viewport origin');
+    nativeEmployee().click();
+    check(canvas.querySelector('[data-mention-id="47"]'), 'mention shortcut inserts the selected colleague in the same editor');
+    setSource('Размер текста');
+    select(textIn(canvas, 'Размер текста'), 0, 'Размер текста'.length);
+    const quickSize = root.querySelector('.quick-size');
+    quickSize.value = '26';
+    quickSize.dispatchEvent(new Event('change', { bubbles:true }));
+    check(read() === '[size=26]Размер текста[/size]', 'font size selector directly formats the selected text');
+    setSource('Один');
+    select(textIn(canvas, 'Один'), 1);
+    shortcut('number').click();
+    check(read().includes('1. Один'), 'numbered list can be applied directly from the toolbar');
+    shortcut('separator').click();
+    check(read().includes('────────────────'), 'the divider button inserts the native BBCode-friendly separator');
+    setSource('Строка для цитаты');
+    select(textIn(canvas, 'Строка для цитаты'), 0, 'Строка для цитаты'.length);
+    await waitFor(() => !contextBar.hidden, 'selected text brings up the contextual toolbar');
+    contextBar.querySelector('[data-action=quote]').click();
+    check(read().startsWith('>> '), 'quote is available in the selection toolbar');
+    const moreButton = root.querySelector('[data-action=editor-commands]');
+    act('editor-commands');
+    const moreRect = moreButton.getBoundingClientRect();
+    const moreMenu = root.querySelector('#editor-command-palette');
+    const moreMenuRect = moreMenu.getBoundingClientRect();
+    check(!moreMenu.hidden && root.querySelector('[data-command=code]') && moreMenuRect.top >= moreRect.bottom &&
+      moreMenuRect.top - moreRect.bottom < 20 && moreMenuRect.right >= moreRect.right - 2 &&
+      moreMenuRect.left > root.querySelector('.editor-main').getBoundingClientRect().left + 24 &&
+      moreMenu.querySelector('.command-list').scrollTop === 0,
+      'More opens next to its button, with the list reset to the first result');
+    root.querySelector('#editor-command-palette input').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+    setSource('');
+    canvas.focus();
+    document.execCommand('insertText', false, '/');
+    const commandsPanel = root.querySelector('#editor-command-palette');
+    await waitFor(() => !commandsPanel.hidden, 'slash opens the command palette');
+    const slashRange = document.createRange();
+    slashRange.selectNodeContents(canvas.firstChild);
+    const slashRect = slashRange.getBoundingClientRect();
+    const slashMenuRect = commandsPanel.getBoundingClientRect();
+    check(commandsPanel.classList.contains('at-caret') && slashMenuRect.height <= 180 &&
+      (slashMenuRect.top >= slashRect.bottom - 1 || slashMenuRect.bottom <= slashRect.top + 1) &&
+      Math.abs(slashMenuRect.left - slashRect.left) < 35,
+      'slash opens a smaller command menu by the text without covering its line');
+    const searchCommand = commandsPanel.querySelector('input');
+    const searchFor = value => {
+      searchCommand.value = value;
+      searchCommand.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    searchFor('нумерованный');
+    check(commandsPanel.querySelectorAll('[data-command]').length === 1, 'command search filters to the requested insert action');
+    searchCommand.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+    check(commandsPanel.hidden && !canvas.textContent.includes('/') && canvas.textContent.includes('1.'), 'Enter inserts the list and consumes only the slash trigger');
+    setSource(Array.from({ length:70 }, (_, i) => 'Нижняя строка ' + (i + 1)).join('\n') + '\n ');
+    editorScroll.scrollTop = editorScroll.scrollHeight;
+    select(canvas.lastElementChild.firstChild, 1);
+    document.execCommand('insertText', false, '/');
+    await waitFor(() => !commandsPanel.hidden, 'slash opens near the bottom of a long draft');
+    check(commandsPanel.dataset.placement === 'above' &&
+      commandsPanel.getBoundingClientRect().bottom <= canvas.lastElementChild.getBoundingClientRect().top + 2,
+      'slash menu flips above the caret near the bottom of the visible draft');
+    commandsPanel.querySelector('input').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+    setSource('Без отправки');
+    act('source');
+    act('editor-commands');
+    check(!commandsPanel.hidden && [...commandsPanel.querySelectorAll('[data-command]')].every(node =>
+      ['undo','redo','clear-editor'].includes(node.dataset.command)), 'source mode exposes only draft commands');
+    const clearCommand = commandsPanel.querySelector('[data-command=clear-editor]');
+    clearCommand.click();
+    check(source.value === '' && native.value === '' && sends === 1, 'clear remains available in source without affecting the native composer');
+    act('close');
+
+    component.props.dialogId = 'chat520';
+    native.value = '';
+    await open();
+    setSource('Существующий черновик');
+    const beforeLibrary = canvas.getBoundingClientRect();
+    const beforeChrome = root.querySelector('.editor-chrome').getBoundingClientRect();
+    act('template-library');
+    const templatePanel = root.querySelector('#editor-template-library');
+    const templateRows = () => [...templatePanel.querySelectorAll('[data-action=template-insert]')];
+    const templateSearch = templatePanel.querySelector('[aria-label="Поиск шаблонов"]');
+    const templateGroup = templatePanel.querySelector('[aria-label="Группа шаблонов"]');
+    const findTpl = query => {
+      templateSearch.value = query;
+      templateSearch.dispatchEvent(new Event('input', { bubbles:true }));
+    };
+    check(!templatePanel.hidden && templateRows().length === 15, 'template library opens inside the editor with all fifteen curated messages');
+    const drawerBounds = templatePanel.getBoundingClientRect();
+    const editBounds = canvas.getBoundingClientRect();
+    const frameBounds = root.querySelector('.frame').getBoundingClientRect();
+    check(drawerBounds.left >= editBounds.right && editBounds.width > 500 &&
+      Math.abs(drawerBounds.top - frameBounds.top) < 1 && Math.abs(drawerBounds.bottom - frameBounds.bottom) < 1 &&
+      Math.abs(root.querySelector('.editor-chrome').getBoundingClientRect().height - beforeChrome.height) <= 35 &&
+      templatePanel.contains(root.querySelector('[aria-label="Пресет"]')) &&
+      !root.querySelector('.editor-chrome [aria-label="Пресет"]') &&
+      root.querySelector('.editor-chrome [data-action="bold"]'),
+      'the drawer spans top to bottom beside the editor and contains its presets');
+    act('template-close');
+    check(templatePanel.hidden && Math.abs(canvas.getBoundingClientRect().width - beforeLibrary.width) < 1,
+      'closing the side drawer restores the full editor width');
+    act('template-library');
+    templateGroup.value = 'meetings';
+    templateGroup.dispatchEvent(new Event('change', { bubbles:true }));
+    check(templateRows().length === 2, 'template library is filtered by its category');
+    findTpl('инфо созвоне');
+    check(templateRows().length === 1 && templateRows()[0].textContent.includes('Инфо о созвоне'), 'search finds the useful meeting template');
+    templateRows()[0].click();
+    check(!templatePanel.hidden && (root.getSelection?.() ?? document.getSelection()).toString() === 'Общее ревью команды',
+      'inserting a concrete example keeps the full drawer open and selects the heading');
+    check(canvas.textContent.includes('Существующий черновик') && canvas.textContent.includes('16:30') && !native.value &&
+      sends === 1 && requests.length === beforeWork, 'click appends the document example without replacing the draft or sending');
+    findTpl('');
+    templateRows().find(x => x.dataset.templateId === 'meeting-change').click();
+    check(!templatePanel.hidden && canvas.textContent.includes('Существующий черновик') &&
+      canvas.textContent.includes('Перенос общего ревью') && !canvas.textContent.includes('16:30'),
+      'a second choice replaces just the untouched example while keeping the original draft');
+    document.execCommand('insertText', false, 'Ревью перенесли');
+    templateRows().find(x => x.dataset.templateId === 'meeting').click();
+    check(canvas.textContent.includes('Ревью перенесли') && canvas.textContent.includes('Общее ревью команды'),
+      'after a manual edit, a different example adds to the text instead of discarding changes');
+    act('undo');
+    check(read().includes('Ревью перенесли') && !read().includes('Общее ревью команды'), 'inserting a template is one undo step');
+    setSource('[b]Короткий отчёт[/b]\nПроверено');
+    act('template-library');
+    act('template-create');
+    const tplForm = templatePanel.querySelector('.template-form');
+    const tplName = tplForm.querySelector('[aria-label="Название шаблона"]');
+    tplName.value = 'Мой отчёт';
+    tplForm.requestSubmit();
+    check(tplForm.hidden && templateGroup.value === 'own' && templateRows().length === 1 &&
+      templateRows()[0].textContent.includes('Мой отчёт'), 'draft can be saved as a personal template');
+    act('close');
+    native.value = '';
+    await open();
+    setSource('[b]Исправлено[/b]');
+    act('template-library');
+    templateGroup.value = 'own';
+    templateGroup.dispatchEvent(new Event('change', { bubbles:true }));
+    templatePanel.querySelector('[data-action=template-edit]').click();
+    tplName.value = 'Мой статус';
+    tplForm.querySelector('input[type=checkbox]').checked = true;
+    tplForm.requestSubmit();
+    check(templateRows().length === 1 && templateRows()[0].textContent.includes('Мой статус'),
+      'a saved personal template can be renamed and updated from the current draft after reopening');
+    templateRows()[0].click();
+    check(read() === '[b]Исправлено[/b]\n\n[b]Исправлено[/b]', 'the updated personal template keeps the exact formatted text');
+    act('template-library');
+    templateGroup.value = 'own';
+    templateGroup.dispatchEvent(new Event('change', { bubbles:true }));
+    templatePanel.querySelector('[data-action=template-edit]').click();
+    act('template-remove');
+    check(!tplForm.hidden && templateRows().length === 1, 'personal template deletion asks for confirmation');
+    act('template-remove');
+    check(templateRows().length === 0 && canvas.textContent.includes('Исправлено'), 'confirmed deletion leaves the draft unchanged');
+    templateSearch.dispatchEvent(new KeyboardEvent('keydown', { key:'Escape', bubbles:true,cancelable:true }));
+    check(templatePanel.hidden && modal.open && !native.value, 'Escape closes only the template library');
     act('close');
 
     await checkChatImageViewer();

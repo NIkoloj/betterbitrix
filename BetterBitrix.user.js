@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterBitrix
 // @namespace    local.bitrix-eight-hours
-// @version      2.4.21
+// @version      2.4.22
 // @description  Рабочий таймер, созвоны и визуальный редактор сообщений Bitrix.
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @supportURL   https://github.com/NIkoloj/betterbitrix/issues
@@ -2840,19 +2840,187 @@
     (() => {
       'use strict';
 
+      const categories = Object.freeze({
+        team: 'Команда',
+        meetings: 'Созвоны',
+        resources: 'Ресурсы',
+        work: 'Арт и процессы'
+      });
+      const colors = { info: '#4799DC', done: '#36A269', warn: '#D49B32', alert: '#D95B5B' };
+      const make = (id, category, title, detail, label, tone, heading, lines) => Object.freeze({
+        id, category, title, detail, own: false,
+        text: [
+          `[size=11][color=${colors[tone]}][b]${label}[/b][/color][/size]`,
+          `[size=22][b]${heading}[/b][/size]`, '', ...lines
+        ].join('\n')
+      });
+
+      // The concrete messages are curated from the supplied BetterBitrix Templates v1.0.
+      const builtins = Object.freeze([
+        make('update', 'team', 'Информация', 'Обновление библиотеки материалов', 'ИНФОРМАЦИЯ', 'info', 'Обновление библиотеки материалов', [
+          'В общую библиотеку добавлены новые материалы. Можно использовать в текущих задачах.',
+          '', '[b]Что добавилось:[/b]', '• Бетон и штукатурка', '• Обновлённые вариации дерева', '• Дополнительные маски загрязнений',
+          '', '[url=https://example.com]Открыть библиотеку →[/url]'
+        ]),
+        make('important', 'team', 'Важное объявление', 'Временно не интегрируем изменения', 'ВАЖНО ДЛЯ ВСЕХ', 'alert', 'Временно не интегрируем изменения', [
+          'Обнаружена проблема с зависимостями материалов.', '',
+          '>>[b]Что делать сейчас[/b]', '>>Продолжаем работу локально. Изменения в основной уровень пока не переносим.',
+          '', 'Сообщу отдельно, когда можно будет продолжить интеграцию.'
+        ]),
+        make('reminder', 'team', 'Напоминание', 'Обновить задачи до конца дня', 'НАПОМИНАНИЕ', 'warn', 'Не забудьте обновить задачи', [
+          'До конца рабочего дня необходимо:', '', '• Актуализировать статусы.', '• Добавить последние скриншоты.',
+          '• Указать оставшееся время.', '', 'Спасибо!'
+        ]),
+        make('reaction-vote', 'team', 'Голосование реакциями', 'Перенос общего ревью', 'ВОПРОС КОМАНДЕ', 'info', 'Переносим ревью на четверг?', [
+          'Есть предложение перенести общее ревью на четверг, чтобы у всех было больше времени на подготовку.',
+          '', '👍 [b]Четверг подходит.[/b]', '👎 [b]Лучше оставить как есть.[/b]', '',
+          '[size=12][color=#9299A5]Ответьте одной реакцией на сообщение.[/color][/size]'
+        ]),
+        make('person', 'team', 'Карточка человека', 'К кому обращаться по материалам', 'КОНТАКТ', 'info', 'Кто помогает с материалами', [
+          '[b]Анна, художник по окружению[/b]', 'Ведёт библиотеку материалов и помогает с подключением общих наборов.',
+          '', '[b]С чем обращаться:[/b] выбор трима, варианты дерева, маски загрязнений.',
+          '[b]Где обсудить:[/b] в чате команды или на ближайшем арт-ревью.'
+        ]),
+        make('meeting', 'meetings', 'Инфо о созвоне', 'Общее ревью команды', 'СОЗВОН', 'info', 'Общее ревью команды', [
+          '[size=26][b]16:30[/b][/size]  Сегодня · 30 минут', '', '[b]Обсудим:[/b]',
+          '• Текущие результаты.', '• Вопросы по визуальному направлению.', '• Блокеры и дальнейшие планы.',
+          '', '[url=https://zoom.us]Подключиться к созвону →[/url]',
+          '[size=12][color=#9299A5]Подготовьте актуальные скриншоты своих задач.[/color][/size]'
+        ]),
+        make('meeting-change', 'meetings', 'Изменение созвона', 'Новое время общего ревью', 'ИЗМЕНЕНИЕ РАСПИСАНИЯ', 'warn', 'Перенос общего ревью', [
+          '[size=20][s]15:00[/s][/size] → [size=24][b]17:00[/b][/size]', '',
+          'Остальное без изменений.', '', '[url=https://zoom.us]Ссылка на встречу →[/url]'
+        ]),
+        make('resource', 'resources', 'Полезный материал', 'Одна ссылка с пояснением', 'ПОЛЕЗНЫЙ МАТЕРИАЛ', 'info', 'Библиотека бесплатных материалов', [
+          'Хороший источник текстур, HDRI и моделей. Может пригодиться в текущих задачах.',
+          '', '[url=https://polyhaven.com]Открыть Poly Haven →[/url]', '[size=12][color=#9299A5]Бесплатные ресурсы · CC0[/color][/size]'
+        ]),
+        make('resources', 'resources', 'Сборник ресурсов', 'Текстуры, модели и референсы', 'ПОДБОРКА', 'info', 'Полезное для художников', [
+          '[b]01. Poly Haven[/b]', 'Текстуры, модели и HDRI. [url=https://polyhaven.com]Открыть →[/url]', '',
+          '[b]02. ambientCG[/b]', 'Библиотека PBR-материалов. [url=https://ambientcg.com]Открыть →[/url]', '',
+          '[b]03. PureRef[/b]', 'Удобная организация референсов. [url=https://www.pureref.com]Открыть →[/url]'
+        ]),
+        make('onboarding', 'resources', 'Быстрый доступ для новичка', 'Материалы, контакты и встречи', 'БЫСТРЫЙ СТАРТ', 'info', 'Быстрый доступ', [
+          '[b]Рабочие материалы[/b]', '[url=https://example.com]Текущие задачи →[/url]',
+          '[url=https://example.com]Документация проекта →[/url]', '[url=https://example.com]Арт-дирекшен и библиотека референсов →[/url]', '',
+          '[b]Контакты и встречи[/b]', 'Куратор по доступам отвечает в чате команды.',
+          '[url=https://example.com]Календарь командных встреч →[/url]', '[url=https://example.com]Правила интеграции →[/url]'
+        ]),
+        make('pipeline', 'work', 'Апдейт в пайплайне', 'Новый порядок сдачи задач', 'ПРОЦЕСС', 'info', 'Новый порядок сдачи задач', [
+          'Начиная со следующей недели немного меняем процесс ревью.', '',
+          '[b]Раньше:[/b] показывали работу после завершения детализации.',
+          '[b]Теперь:[/b] согласовываем крупные формы и материалы до финальной детализации.',
+          '', '>>[b]Зачем[/b]', '>>Меньше переделок, больше времени на качественный результат.'
+        ]),
+        make('checklist', 'work', 'Чек-лист', 'Самопроверка перед сдачей', 'ПРОВЕРКА', 'warn', 'Перед сдачей задачи', [
+          '□ Проверены основные игровые ракурсы.', '□ Материалы соответствуют бенчмарку.',
+          '□ Нет лишних уникальных ассетов.', '□ Объекты корректно интегрированы.', '□ Скриншоты добавлены в задачу.',
+          '', '>>Посмотрите на работу в контексте всего уровня, а не только отдельного объекта.'
+        ]),
+        make('gallery', 'work', 'Галерея с комментариями', 'Сравнение двух вариантов', 'СРАВНЕНИЕ ВАРИАНТОВ', 'info', 'Выбираем направление', [
+          'https://picsum.photos/id/1015/600/400.jpg https://picsum.photos/id/1016/600/400.jpg', '',
+          '[b]А.[/b] Более спокойная композиция.', '[b]Б.[/b] Больше контраста и выразительности.',
+          '', '>>[b]Что обсуждаем[/b]', '>>Общее направление, а не конкретные детали.'
+        ]),
+        make('visual-direction', 'work', 'Визуальный дирекшн', 'Референсы и принципы', 'АРТ-НАПРАВЛЕНИЕ', 'done', 'Визуальное направление', [
+          'https://picsum.photos/id/1018/1200/400.jpg', '', '[b]Композиция и атмосфера[/b]',
+          'https://picsum.photos/id/1015/400/400.jpg https://picsum.photos/id/1016/400/400.jpg https://picsum.photos/id/1019/400/400.jpg',
+          '', '• Соотношение крупных и средних форм.', '• Распределение визуальных акцентов.', '• Общая цветовая палитра.',
+          '', '>>Переносим принципы, а не копируем референсы напрямую.'
+        ]),
+        make('in-progress', 'work', 'Незавершённые процессы', 'Что уже принято и что ещё открыто', 'В РАБОТЕ', 'warn', 'Что осталось после ревью', [
+          '[b]Уже решили:[/b] сохраняем архитектурное направление и используем общую библиотеку материалов.', '',
+          '[b]Осталось согласовать:[/b] финальную палитру и наполнение прилегающих территорий.',
+          '[b]Следующий шаг:[/b] вынести два варианта палитры на ближайшее визуальное ревью.',
+          '', '[url=https://example.com]Материалы встречи →[/url]'
+        ])
+      ]);
+      const limit = 40;
+      const bodyLimit = 12000;
+      const accountKey = id => /^[1-9]\d{0,14}$/.test(String(id ?? '')) ? 'betterbitrix-editor:template-library:v1:' + id : null;
+      const isCategory = key => Object.hasOwn(categories, key);
+      const titleOf = title => typeof title === 'string' ? title.replace(/\s+/gu, ' ').trim().slice(0, 60) : '';
+      const usable = text => typeof text === 'string' && Boolean(text.trim()) && text.length <= bodyLimit &&
+        !/\[\[local-image:/i.test(text);
+      function load(storage, account) {
+        const key = accountKey(account);
+        if (!key) return [];
+        const raw = storage.getItem(key);
+        if (raw === null) return [];
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) throw Error('Не удалось прочитать свои шаблоны.');
+        const seen = new Set();
+        return parsed.filter(item => {
+          if (!item || !/^own-[a-f0-9-]{36}$/.test(item.id) || !titleOf(item.title) ||
+              !isCategory(item.category) || !usable(item.text) || seen.has(item.id)) return false;
+          seen.add(item.id);
+          return true;
+        }).slice(0, limit).map(item => ({ id:item.id, title:titleOf(item.title), category:item.category, text:item.text, own:true }));
+      }
+      function save(storage, account, patch, createId = () => 'own-' + crypto.randomUUID()) {
+        const key = accountKey(account);
+        if (!key) throw Error('Для своих шаблонов нужна открытая сессия Битрикса.');
+        const items = load(storage, account);
+        const previous = patch.id && items.find(item => item.id === patch.id);
+        if (patch.id && !previous) throw Error('Этот шаблон уже изменён или удалён.');
+        const title = titleOf(patch.title);
+        const category = patch.category;
+        const text = patch.text ?? previous?.text;
+        if (!title || !isCategory(category) || !usable(text)) throw Error('Укажите название и текст шаблона.');
+        if (!previous && items.length >= limit) throw Error('Сначала удалите один из своих шаблонов: их может быть до 40.');
+        const id = previous?.id ?? createId();
+        if (!/^own-[a-f0-9-]{36}$/.test(id)) throw Error('Не удалось создать шаблон.');
+        const entry = { id, title, category, text };
+        storage.setItem(key, JSON.stringify([entry, ...items.filter(item => item.id !== id)]));
+        return entry;
+      }
+      function remove(storage, account, id) {
+        const key = accountKey(account);
+        if (!key) return false;
+        const items = load(storage, account);
+        const next = items.filter(item => item.id !== id);
+        if (next.length === items.length) return false;
+        storage.setItem(key, JSON.stringify(next));
+        return true;
+      }
+      const normalized = value => String(value ?? '').toLocaleLowerCase('ru').replace(/ё/g, 'е').trim();
+      function filter(own, scope, query) {
+        const words = normalized(query).split(/\s+/u).filter(Boolean);
+        return [...builtins, ...own].filter(item => {
+          if (scope === 'own' ? !item.own : scope && item.category !== scope) return false;
+          const title = normalized([item.title, item.detail, categories[item.category]].join(' '));
+          return words.every(word => title.includes(word));
+        });
+      }
+
+      const api = { categories, builtins, filter, load, save, remove, accountKey, bodyLimit };
+      if (typeof window === 'undefined') module.exports = api;
+      else editorModules.templateLibrary = api;
+    })();
+
+    (() => {
+      'use strict';
+
       const darkStyles = `
           :host { color-scheme:dark; color:var(--bb-chat-text,#f2f7fc); }
           .mention-chip {color:var(--bb-chat-link,#88cbff);background:var(--bb-chat-raised,#24374a);}
-          dialog,.inline-form,.editor-chrome { background:var(--bb-chat-panel,#1a2836); border-color:var(--bb-chat-border,#41586d); }
+          .center,.command-palette,.selection-toolbar,.quick-toolbar,dialog,.inline-form { background:var(--bb-chat-panel,#1a2836); border-color:var(--bb-chat-border,#41586d); }
           dialog::backdrop { background:var(--bb-chat-scrim,#09111bb8); }
           header,footer,.toolbar { background:var(--bb-chat-panel,#1a2836); border-color:var(--bb-chat-border,#41586d); }
           button,input,select { color:var(--bb-chat-text,#f2f7fc); background:var(--bb-chat-raised,#24374a); border-color:var(--bb-chat-border,#41586d); }
-          .work-emoji-bar,.style-menu summary,.style-options,.settings-panel,.draft-picker summary,.draft-list,.disk-attachment,.handoff-notice {
+          .template-library,.work-emoji-bar,.style-menu summary,.style-options,.settings-panel,.draft-picker summary,.draft-list,.disk-attachment,.handoff-notice {
             background:var(--bb-chat-raised,#24374a); border-color:var(--bb-chat-border,#41586d);
           }
+          .template-toolbar {border-color:var(--bb-chat-border,#41586d);}
+          .command-group > p,.command-palette > small,.template-status,.template-open small {color:var(--bb-chat-muted,#bdcfdf);}
+          .template-status[data-error] {color:var(--bb-chat-error-text,#ffa9ba);}
           .handoff-notice { color:var(--bb-chat-text,#f2f7fc); }
           .manual-sizes,.bar,.toolbar .group + .group { border-color:var(--bb-chat-border,#41586d); }
-          .canvas,.source { color:var(--bb-chat-text,#f2f7fc); background:var(--bb-chat-bg,#0e1621); border-color:var(--bb-chat-border,#41586d); }
+          .center,.canvas,.source {color:var(--bb-chat-text,#f2f7fc);background:var(--bb-chat-bg,#0e1621);}
+          .quick-group + .quick-group {border-color:var(--bb-chat-border,#41586d);}
+          .quick-button[aria-pressed="true"] {background:var(--bb-chat-selected,#315a80);}
+          .command-item[aria-current="true"] {background:var(--bb-chat-selected,#315a80);}
+
           .preview { background:var(--bb-chat-in,#253647); }
           .canvas:empty::before,input::placeholder,.style-option small,.size-option small,.settings-panel p,.draft-open small,
           .quote,.status,.disk-help,.preview-note,.media-tools span,.media-list figcaption { color:var(--bb-chat-muted,#bdcfdf); }
@@ -2902,16 +3070,24 @@
           color: inherit; background: #f4f6fb; box-shadow: 0 24px 80px #17204445;
         }
         dialog::backdrop { background: #17204470; }
-        .frame { display: flex; flex-direction: column; max-height: min(90vh, 880px); min-width: 0; }
+        dialog[data-library-open] {width:min(1210px,calc(100vw - 32px));}
+        .frame {
+          display:flex;position:relative;min-width:0;height:min(78vh,730px);
+          max-height:min(90vh,880px);
+        }
+        .editor-main {position:relative;display:flex;flex-direction:column;flex:1 1 0;min-width:0;min-height:0;}
+        .sr-only {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+
+
         header, footer {
           display: flex; align-items: center; gap: 10px; justify-content: space-between;
-          padding: 14px 20px; background: #fff; flex: none;
+          padding:8px 12px;background:#fff;flex:none;
         }
         header { border-bottom: 1px solid #e6e9f2; }
         header h2 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -.025em; }
         header > .group { flex: none; align-items: stretch; flex-wrap: nowrap; gap: 8px; }
         button.close {
-          display: grid; place-items: center; inline-size: 36px; min-block-size: 36px; padding: 0;
+          display:grid;place-items:center;inline-size:36px;min-block-size:34px;padding:0;
           color: #fff; background: #c43856; border-color: #c43856;
         }
         button.close:not(:disabled):hover { background: #a92945; border-color: #a92945; }
@@ -2920,21 +3096,92 @@
         }
         .close::before { transform: rotate(45deg); }
         .close::after { transform: rotate(-45deg); }
-        .center { overflow: auto; min-height: 0; scrollbar-gutter: stable; }
-        .editor-chrome { flex: none; position: relative; z-index: 2; background: #f4f6fb; }
-        .bar {
-          display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
-          padding: 10px 20px; border-bottom: 1px solid #e6e9f2;
+        .center {flex:1 1 0;min-width:0;overflow:auto;min-height:0;scrollbar-gutter:stable;}
+        .editor-main > .delivery, .editor-main > footer {flex:none;}
+
+        .mode-switch,.mode-switch > .group {display:flex;align-items:center;flex-wrap:wrap;gap:3px;min-width:0;}
+        .mode-switch .tab,.mode-switch .width {border-color:transparent;padding:4px 8px;line-height:1.35;}
+        .mode-switch .tab:not([aria-pressed="true"]),.mode-switch .width:not([aria-pressed="true"]) {background:transparent;}
+        .group {display:flex;flex-wrap:wrap;gap:5px;align-items:center;}
+        .tab[aria-pressed="true"],.width[aria-pressed="true"],button[aria-expanded="true"] {
+          color:#35409e;font-weight:650;background:#e8ebff;border-color:#cdd5fa;
         }
-        .group { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
-        .tab[aria-pressed="true"], .width[aria-pressed="true"], button[aria-expanded="true"] {
-          color: #35409e; font-weight: 650; background: #e8ebff; border-color: #cdd5fa;
+        .utility-strip {position:relative;z-index:5;flex:none;}
+        .quick-toolbar {
+          display:flex;align-items:center;gap:7px;min-width:0;padding:4px 10px;background:#fff;
+          border-block-end:1px solid #e6e9f2;overflow-x:auto;overscroll-behavior-inline:contain;
         }
-        .toolbar { justify-content: flex-start; background: #fff; }
-        button.clear-editor { margin-inline-start: auto; padding: 5px 8px; background: transparent; border-color: transparent; font-size: 13px; }
-        .toolbar .group + .group { border-left: 1px solid #e6e9f2; padding-left: 8px; }
-        .toolbar .icon { min-width: 33px; padding: 5px 7px; }
+        .quick-group {display:flex;flex:0 0 auto;align-items:center;gap:2px;}
+        .quick-group + .quick-group {border-inline-start:1px solid #dfe3ef;padding-inline-start:7px;}
+        .quick-button,.quick-style,.quick-size,.commands-toggle {
+          box-sizing:border-box;min-height:30px;border-radius:5px;border-color:transparent;padding:3px 6px;line-height:1.2;
+        }
+        .quick-button {display:grid;place-items:center;inline-size:30px;flex:none;font-size:14px;}
+        .quick-button svg {inline-size:17px;block-size:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;}
+        .quick-button[aria-pressed="true"] {background:#e8ebff;}
+        .quick-style,.quick-size {cursor:pointer;font-size:13px;width:73px;}
+        .quick-button.quick-labeled {display:flex;align-items:center;gap:3px;inline-size:auto;font-size:12px;padding-inline:5px;}
+        .quick-labeled svg {inline-size:15px;block-size:15px;}
+
+        .quick-toolbar :focus-visible {outline-offset:-2px;}
+        @media (pointer:coarse) {
+          .quick-button {inline-size:38px;min-height:38px;}
+          .quick-style,.quick-size,.commands-toggle {min-height:38px;}
+        }
+        .editor-chrome {position:absolute;inset:0;z-index:4;pointer-events:none;}
+        .selection-toolbar {
+          position:absolute;display:flex;align-items:center;flex-wrap:wrap;gap:3px;pointer-events:auto;
+          max-width:calc(100% - 16px);background:#fff;border:1px solid #dfe3ef;border-radius:8px;
+          padding:3px;box-shadow:0 6px 20px #17204430;
+        }
+        .selection-toolbar button,.selection-toolbar summary {min-height:27px;padding:3px 6px;line-height:1.25;font-size:13px;}
+        .selection-toolbar button.icon {min-width:26px;}
+        .editor-popups {position:absolute;z-index:5;inset:calc(100% + 4px) 10px auto 10px;pointer-events:none;}
+        .editor-popups > :not([hidden]) {
+          pointer-events:auto;max-height:min(350px,48vh);overflow:auto;border:1px solid #dfe3ef;
+          border-radius:10px;box-shadow:0 8px 24px #17204435;
+        }
+        .editor-popups:has(> :not([hidden])) {display:block;}
+        .command-palette {
+          position:absolute;z-index:6;display:flex;flex-direction:column;gap:4px;
+          background:#fff;padding:6px;border:1px solid #dfe3ef;border-radius:8px;
+          box-shadow:0 6px 18px #17204430;overflow:hidden;
+        }
+        .command-palette input {width:100%;flex:none;min-height:30px;}
+        .command-list {min-height:0;overflow:auto;overscroll-behavior:contain;}
+        .command-palette.at-caret > small {display:none;}
+        .command-palette.at-caret .command-group > p {display:none;}
+        .command-palette.at-caret .command-item {padding-block:3px;}
+        .command-group {display:grid;grid-template-columns:minmax(0,1fr);}
+        .command-group > p,.command-palette > small {font-size:11px;color:#59647c;margin:5px 5px 3px;}
+        .command-item {width:100%;text-align:left;border-color:transparent;padding:4px 6px;font-size:13px;}
+        .command-item[aria-current="true"] {background:#e8ebff;border-color:#cdd5fa;}
+        button.commands-toggle {font-weight:600;}
         .mention-chip { color:#1769a3;background:#e6f3ff;border-radius:4px;padding:0 3px;white-space:nowrap; }
+        .template-library {
+          display:flex;flex-direction:column;align-self:stretch;
+          flex:0 0 320px;width:320px;max-width:42%;min-width:0;min-height:0;overflow:hidden;
+          background:#f9faff;border-inline-start:1px solid #e6e9f2;
+        }
+        .template-toolbar {flex:none;padding:14px 14px 8px;border-block-end:1px solid #e6e9f2;}
+        .template-heading {display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;}
+        .template-heading h3 {margin:0;font-size:15px;}
+        .template-close {min-width:30px;padding:3px 7px;}
+        .template-filters,.template-tools {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-bottom:6px;}
+        .template-filters input,.template-filters select,.template-tools select,.template-tools button {width:100%;min-width:0;}
+        .template-tools button {white-space:normal;padding-inline:5px;}
+        .template-list {
+          display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:5px;
+          padding:8px 14px 14px;min-height:0;overflow:auto;overscroll-behavior:contain;
+        }
+        .template-row {display:flex;gap:4px;min-width:0;align-items:center;}
+        .template-open {flex:1;min-width:0;text-align:left;white-space:normal;}
+        .template-open small {display:block;color:#59647c;text-wrap:pretty;}
+        .template-list > p,.template-status {margin:5px 0;color:#59647c;font-size:12px;}
+        .template-status[data-error] {color:#b43b46;}
+        .template-status:empty {display:none;}
+        .template-form {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0;}
+        .template-form label {font-size:12px;}
         .work-emoji-bar { padding: 8px 20px; background: #f9faff; border-bottom: 1px solid #e6e9f2; }
         .work-emoji-bar input { width: min(320px, 100%); }
         .work-emoji-grid {
@@ -2992,15 +3239,21 @@
         .settings-panel h3 { margin: 0 0 8px; font-size: 16px; }
         .settings-panel p { margin: 6px 0 0; max-width: 65ch; color: #4b536b; }
         .settings-panel .status:empty { display: none; }
-        .workspace { padding: clamp(10px, 2.6vw, 24px); min-width: 0; }
+        .center {background:#fff;}
+        .workspace {display:flex;flex-direction:column;min-height:100%;min-width:0;}
+        .workspace > .canvas:not(.preview),.workspace > .source {flex:1 0 auto;}
+
+
         .canvas, .source {
-          width: 100%; min-height: clamp(205px, 34vh, 395px); padding: clamp(13px, 2.5vw, 23px);
-          border: 1px solid #dfe4f1; border-radius: 12px; background: #fff;
+          width:100%;min-height:160px;padding:clamp(14px,2.4vw,25px);
+          border:0;border-radius:0;background:#fff;
           color: #242a3b; line-height: 1.48; font-size: 15px; overflow-wrap: anywhere;
           white-space: pre-wrap;
         }
         .canvas > div { min-height: 1.48em; }
-        .canvas:focus { outline: 2px solid #7081e2; outline-offset: 1px; }
+        .workspace > .canvas:focus,.workspace > .source:focus {outline:0;}
+        .workspace > .source {resize:none;}
+
         .canvas:empty::before { content: attr(aria-placeholder); color: #677188; pointer-events: none; }
         .canvas a { color: #344cb2; text-decoration: underline; }
         .canvas code { font: .93em/1.5 ui-monospace, Consolas, monospace; background: #e8ecf5; padding-inline: .25em; }
@@ -3008,9 +3261,9 @@
         .canvas .quote + .quote { padding-top: 1px; }
         .quote-mark { color: #5263a0; }
         .source { resize: vertical; font: 13px/1.6 ui-monospace, Consolas, monospace; }
-        .preview-area { display: grid; justify-items: start; gap: 10px; }
+        .preview-area {display:grid;justify-items:start;gap:10px;padding:14px;}
         .preview {
-          width: min(100%, 650px); min-height: 90px; background: #eaf4fb; border-color: #d3e6ee;
+          width:min(100%,650px);min-height:90px;background:#eaf4fb;border:1px solid #d3e6ee;border-radius:10px;
           transition: width 150ms ease;
         }
         .preview[data-narrow] { width: min(100%, 300px); }
@@ -3038,8 +3291,9 @@
           margin: 0; padding: 10px 13px; border: 1px solid #bec8ea; border-radius: 9px;
           color: #232d51; background: #f0f3ff; box-shadow: 0 8px 22px #17204430; pointer-events: none;
         }
-        footer { position: relative; border-top: 1px solid #e6e9f2; flex-wrap: wrap; }
-        footer .group { margin-left: auto; }
+        footer {position:relative;z-index:3;border-top:1px solid #e6e9f2;flex-wrap:wrap;gap:6px;}
+        footer > .group {margin-left:auto;}
+        footer > .status:empty {display:none;}
         .draft-picker summary {
           display: flex; align-items: center; gap: 9px; list-style: none; cursor: pointer;
           padding: 6px 10px; white-space: nowrap; border: 1px solid #dfe3ef; border-radius: 7px; background: #fff;
@@ -3069,12 +3323,22 @@
         .status[data-error] { color: #a42443; }
         .primary { color: #fff; background: #495acc; border-color: #495acc; font-weight: 650; }
         .primary:not(:disabled):hover { color: #fff; background: #3d4cbb; border-color: #3d4cbb; }
+        @media (max-width: 690px) {
+          .template-library {
+            position:absolute;z-index:5;inset:0 0 0 auto;width:min(330px,100%);max-width:100%;
+            box-shadow:-8px 0 24px #17204430;
+          }
+        }
         @media (max-width: 600px) {
-          dialog { width: calc(100vw - 12px); }
+          dialog,dialog[data-library-open] {width:calc(100vw - 12px);}
+          .frame {height:min(88vh,730px);}
           header, footer, .bar, .inline-form { padding-inline: 10px; }
           .settings-panel { padding-inline: 10px; }
-          .toolbar .group + .group { padding-left: 5px; }
-          .toolbar .secondary { display: none; }
+          header {flex-wrap:wrap;gap:4px;}
+          .mode-switch button {font-size:12px;padding-inline:5px;}
+          header > .group {gap:3px;}
+          header > .group button {font-size:12px;padding-inline:5px;}
+
           footer { gap: 5px; }
           .draft-list { right: 10px; width: min(340px, calc(100% - 20px)); }
           .status { flex-basis: 100%; }
@@ -3091,7 +3355,7 @@
     (() => {
       'use strict';
 
-      const { core, disk, composer, settings, examples, workEmoji, sheet, darkSheet } = editorModules;
+      const { core, disk, composer, settings, examples, workEmoji, templateLibrary, sheet, darkSheet } = editorModules;
       const origin = location.origin;
       const mounts = new Map();
       const memory = new Map();
@@ -3145,24 +3409,32 @@
       const dialog = element('dialog');
       dialog.setAttribute('aria-labelledby', 'editor-title');
       const mentionPortal = element('div', { slot: 'native-mention-picker' });
-      mentionPortal.style.cssText = 'position:fixed;top:0;left:0;z-index:1000';
+      mentionPortal.dataset.betterbitrixMentionPortal = '';
+      mentionPortal.style.cssText = 'position:fixed;inset:0;z-index:1000;pointer-events:none';
+      const mentionAnchor = element('span', { className:'bb-native-mention-anchor' });
+      mentionAnchor.style.cssText = 'position:absolute;display:block;width:1px;pointer-events:none';
+      mentionAnchor.setAttribute('aria-hidden','true');
+      const mentionPortalStyle = element('style', { textContent:
+        '[data-betterbitrix-mention-portal] > :not(.bb-native-mention-anchor){pointer-events:auto}' });
+      document.head.append(mentionPortalStyle);
       const mentionSlot = element('slot', { name: 'native-mention-picker' });
       host.append(mentionPortal);
       const frame = element('div', { className: 'frame' });
       const header = element('header');
       const settingsToggle = button('Настройки', 'settings');
       settingsToggle.setAttribute('aria-controls', 'editor-settings');
-      header.append(element('h2', { id: 'editor-title', textContent: 'Редактор сообщения' }),
-        group(settingsToggle, button('', 'close', 'close', 'Закрыть')));
+      const headerActions = group(settingsToggle, button('', 'close', 'close', 'Закрыть'));
+      header.append(element('h2', { id: 'editor-title', className:'sr-only', textContent: 'Редактор сообщения' }), headerActions);
 
       const center = element('div', { className: 'center' });
-      const nav = element('nav', { className: 'bar' });
+      const nav = element('nav', { className:'mode-switch' });
       const tabs = group(button('Редактор', 'visual', 'tab'), button('Предпросмотр', 'preview', 'tab'), button('BBCode', 'source', 'tab'));
       const widths = group(button('Широкий', 'wide', 'width'), button('Узкий', 'narrow', 'width'));
       const clearEditor = button('Очистить', 'clear-editor', 'clear-editor', 'Очистить поле (можно отменить)');
-      nav.append(tabs, widths, clearEditor);
+      nav.append(tabs, widths);
+      header.insertBefore(nav, headerActions);
 
-      const toolbar = element('div', { className: 'bar toolbar' });
+      const toolbar = element('div', { className:'toolbar selection-toolbar', hidden:true });
       toolbar.setAttribute('aria-label', 'Форматирование');
       const styles = [['B', 'bold', 'Жирный'], ['I', 'italic', 'Курсив'], ['U', 'underline', 'Подчёркнутый'], ['S', 'strikeThrough', 'Зачёркнутый']];
       const styleMenu = element('details', { className: 'style-menu' });
@@ -3202,15 +3474,44 @@
         }
         accent.append(options);
       }
-      const extras = select('Дополнительное форматирование', [['', 'Ещё'], ['link', 'Ссылка'], ['quote', 'Цитата'],
-        ['bullet', '• Список'], ['number', '1. Список'], ['todo', '□ Задачи'], ['done', '✓ Выполнено'], ['separator', 'Разделитель'], ['code', 'Код']]);
       const colorToggle = button('Цвет', 'palette');
-      const secondary = group(button('Ссылка', 'link'), button('Цитата', 'quote'), button('• Список', 'bullet'), button('1. Список', 'number'), button('―', 'separator', 'icon', 'Разделитель'));
-      secondary.classList.add('secondary');
       const mentionToggle = button('+ Сотрудник', 'mention', '', 'Упомянуть сотрудника');
       mentionToggle.setAttribute('aria-haspopup', 'dialog');
       mentionToggle.setAttribute('aria-expanded', 'false');
-      const workToggle = button('Рабочие эмодзи', 'work-emoji');
+      const templateToggle = button('Шаблоны', 'template-library');
+      templateToggle.setAttribute('aria-controls', 'editor-template-library');
+      templateToggle.setAttribute('aria-expanded', 'false');
+      const templatePanel = element('aside', { id:'editor-template-library', className:'template-library', hidden:true });
+      templatePanel.setAttribute('aria-label', 'Библиотека шаблонов');
+      const categoryChoices = Object.entries(templateLibrary.categories);
+      const templateScope = select('Группа шаблонов', [['', 'Все'], ...categoryChoices, ['own', 'Мои']]);
+      const templateQuery = field('input', 'Поиск шаблонов', { type:'search', placeholder:'Найти шаблон…', maxLength:60, autocomplete:'off' });
+      const templateSave = button('Сохранить', 'template-create', '', 'Сохранить текущий черновик как шаблон');
+      const templateList = element('div', { className:'template-list' });
+      const templateStatus = element('p', { className:'template-status' });
+      templateStatus.setAttribute('role', 'status');
+      const templateForm = element('form', { className:'template-form', hidden:true });
+      const templateName = field('input', 'Название шаблона', { type:'text', placeholder:'Название шаблона', maxLength:60, required:true, autocomplete:'off' });
+      const templateCategory = select('Категория своего шаблона', categoryChoices);
+      const templateUseDraft = field('input', 'Обновить текст из редактора', { type:'checkbox' });
+      const templateUseDraftLabel = element('label');
+      templateUseDraftLabel.append(templateUseDraft, ' Обновить текст из редактора');
+      const templateSubmit = button('Сохранить', 'template-submit');
+      templateSubmit.type = 'submit';
+      const templateRemove = button('Удалить', 'template-remove');
+      templateForm.append(templateName, templateCategory, templateUseDraftLabel, templateSubmit, button('Отмена', 'template-cancel'), templateRemove);
+      const templateHeading = element('div', { className:'template-heading' });
+      templateHeading.append(element('h3', { textContent:'Библиотека' }),
+        button('×', 'template-close', 'template-close', 'Скрыть библиотеку'));
+      const templateFilters = group(templateQuery, templateScope);
+      templateFilters.classList.add('template-filters');
+      const templateTools = group(accent, templateSave);
+      templateTools.classList.add('template-tools');
+      const templateToolbar = element('div', { className:'template-toolbar' });
+      templateToolbar.append(templateHeading, templateFilters, templateTools, templateForm, templateStatus);
+      templatePanel.append(templateToolbar, templateList);
+      headerActions.prepend(templateToggle);
+      const workToggle = button('Эмодзи', 'work-emoji', '', 'Рабочие эмодзи');
       workToggle.setAttribute('aria-controls', 'editor-work-emoji');
       workToggle.setAttribute('aria-expanded', 'false');
       const workBar = element('section', { id: 'editor-work-emoji', className: 'work-emoji-bar', hidden: true });
@@ -3220,12 +3521,111 @@
       });
       const workGrid = element('div', { className: 'work-emoji-grid' });
       workBar.append(workFilter, workGrid);
-      toolbar.append(
-        group(button('↶', 'undo', 'icon', 'Отменить'), button('↷', 'redo', 'icon', 'Повторить')),
-        group(styleMenu, ...styles.map(([label, action, title]) => button(label, action, `icon ${action}`, title)), colorToggle),
-        secondary,
-        group(button('Изображения', 'media'), mentionToggle, workToggle, accent, extras)
-      );
+      const linkToggle = button('Ссылка', 'link');
+      const quoteToggle = button('❞', 'quote', 'icon', 'Цитата');
+      toolbar.append(...styles.map(([label, action, title]) => button(label, action, `icon ${action}`, title)), linkToggle, quoteToggle, colorToggle, styleMenu);
+      const commandControls = element('div', { hidden:true });
+      commandControls.append(button('↶', 'undo', 'icon', 'Отменить'), button('↷', 'redo', 'icon', 'Повторить'),
+        clearEditor, button('Изображения', 'media'), mentionToggle, workToggle);
+      const commandsToggle = button('Ещё ▾', 'editor-commands', 'commands-toggle', 'Команды редактора');
+      commandsToggle.setAttribute('aria-controls', 'editor-command-palette');
+      commandsToggle.setAttribute('aria-expanded', 'false');
+      // Visible shortcuts and the command palette invoke the same editor actions.
+      const quickBar = element('div', { className:'quick-toolbar' });
+      quickBar.setAttribute('role','toolbar');
+      quickBar.setAttribute('aria-label','Инструменты редактора');
+      quickBar.setAttribute('aria-orientation','horizontal');
+      const quickIcons = {
+        undo:'<path d="M8 5 3 10l5 5M3 10h10a5 5 0 0 1 5 5v2"/>',
+        redo:'<path d="m16 5 5 5-5 5m5-5H11a5 5 0 0 0-5 5v2"/>',
+        palette:'<path d="m5 17 5-12h2l5 12M7 13h8m-11 7h16"/>',
+        link:'<path d="M10 13.9a3.4 3.4 0 0 0 4.8 0l3.6-3.6a3.4 3.4 0 0 0-4.8-4.8l-1.6 1.6m2 3a3.4 3.4 0 0 0-4.8 0l-3.6 3.6a3.4 3.4 0 0 0 4.8 4.8l1.6-1.6"/>',
+        media:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m4 17 5-5 3 3 3-4 5 6"/>',
+        mention:'<circle cx="11" cy="11.5" r="3.1"/><path d="M14.2 8.4v5a2 2 0 0 0 4 0v-2a7 7 0 1 0-2.9 5.5"/>',
+        'work-emoji':'<circle cx="12" cy="12" r="8"/><path d="M8.5 13.5c1.8 2.5 5.2 2.5 7 0M9 10h.1m5.8 0h.1"/>',
+        quote:'<path d="M6 9h4v4H6zm8 0h4v4h-4zM10 13c0 2-1 3-2.5 4M18 13c0 2-1 3-2.5 4"/>',
+        bullet:'<path d="M9 6h11M9 12h11M9 18h11M4 6h.1M4 12h.1M4 18h.1"/>',
+        number:'<path d="M10 6h10M10 12h10M10 18h10M4 5l1-1v4M3.5 11a1.5 1.5 0 1 1 2.4 1.2L3.5 14h3M3.5 17h2.7l-1.6 1.5c2.6-.3 2.2 2.8-1 2"/>',
+        separator:'<path d="M4 12h16"/>'
+      };
+      const makeQuick = (action, label, glyph = '') => {
+        const node = button(glyph, 'quick-tool', 'quick-button', label);
+        node.dataset.quick = action;
+        if (quickIcons[action]) node.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24">' + quickIcons[action] + '</svg>';
+        if (['bold','italic','underline','strikeThrough'].includes(action)) {
+          node.classList.add(action);
+          node.setAttribute('aria-pressed','false');
+        }
+        return node;
+      };
+      const quickGroup = (label, ...controls) => {
+        const node = element('div',{ className:'quick-group' });
+        node.setAttribute('role','group');
+        node.setAttribute('aria-label',label);
+        node.append(...controls);
+        return node;
+      };
+      const quickStyle = select('Стиль абзаца', [
+        ['', 'Стиль'], ['normal','Обычный'], ['heading','Заголовок'], ['section','Раздел'], ['caption','Подпись']
+      ]);
+      quickStyle.className = 'quick-style';
+      const quickSize = select('Размер текста', [['','Размер'], ...Array.from({ length:23 }, (_, i) => [String(i+8), String(i+8) + ' px'])]);
+      quickSize.className = 'quick-size';
+      const quickColor = makeQuick('palette','Цвет текста');
+      quickColor.classList.add('quick-labeled');
+      quickColor.append(element('span',{ textContent:'Цвет' }));
+      const historyTools = quickGroup('История',makeQuick('undo','Отменить'),makeQuick('redo','Повторить'));
+      const textTools = quickGroup('Форматирование',quickStyle,quickSize,
+        ...styles.map(([glyph,action,label])=>makeQuick(action,label,glyph)),
+        quickColor,makeQuick('bullet','Маркированный список'),makeQuick('number','Нумерованный список'),
+        makeQuick('quote','Цитата'),makeQuick('separator','Разделитель'));
+      const insertTools = quickGroup('Вставка',makeQuick('link','Ссылка'),makeQuick('media','Изображения'),
+        makeQuick('mention','Упомянуть сотрудника'),makeQuick('work-emoji','Рабочие эмодзи'));
+      quickBar.append(historyTools,textTools,insertTools,quickGroup('Другие действия',commandsToggle));
+      historyTools.firstElementChild.tabIndex = 0;
+      for (const control of [...quickBar.querySelectorAll('button,select')].slice(1)) control.tabIndex = -1;
+
+      function quickAvailability(mode) {
+        utilityStrip.hidden = mode === 'preview';
+        textTools.hidden = insertTools.hidden = mode !== 'visual';
+        if (utilityStrip.hidden) return;
+        const available = quickFocusable();
+        if (!available.some(node=>node.tabIndex===0)) quickFocusAt(available[0]);
+      }
+      function quickFocusable() {
+        return [...quickBar.querySelectorAll('button,select')].filter(el=>!el.disabled && !el.closest('[hidden]'));
+      }
+      function quickFocusAt(node, focus = false) {
+        if (!node) return;
+        for (const el of quickBar.querySelectorAll('button,select')) el.tabIndex = el === node ? 0 : -1;
+        if (focus) node.focus();
+      }
+      function refreshQuickFormatting() {
+        const selected = getSelection();
+        const available = state?.mode==='visual' && state.ready && !!selected?.anchorNode && canvas.contains(selected.anchorNode);
+        for (const node of textTools.querySelectorAll('[aria-pressed]')) {
+          let active = false;
+          if (available) {
+            try { active = document.queryCommandState(node.dataset.quick); } catch { /* Browser-specific formatting state. */ }
+          }
+          node.setAttribute('aria-pressed',String(active));
+        }
+      }
+
+      const commandPanel = element('section', { id:'editor-command-palette', className:'command-palette', hidden:true });
+      commandPanel.setAttribute('aria-label', 'Команды редактора');
+      const commandQuery = field('input', 'Поиск команды', { type:'search', placeholder:'Ссылка, галерея, список…', autocomplete:'off' });
+      const commandList = element('div', { className:'command-list' });
+      const commandHint = element('small', { textContent:'↑ ↓ выбор · Enter выполнить · Esc закрыть' });
+      commandPanel.append(commandQuery, commandList, commandHint);
+      const commandGroups = [
+        ['Вставить', [['link','Ссылка','url'],['media','Изображения','картинка фото галерея'],['mention','Упомянуть сотрудника','имя тег'],['work-emoji','Рабочие эмодзи','jira miro смайл'],['quote','Цитата','блок']]],
+        ['Формат', [['style-heading','Заголовок','стиль h1'],['style-normal','Обычный текст','без размера'],['bullet','Маркированный список','буллет'],['number','Нумерованный список','цифры'],['todo','Пункты задач','чеклист'],['done','Отметить выполненным','чеклист'],['separator','Разделитель','линия'],['code','Блок кода','моноширинный code']]],
+        ['Черновик', [['undo','Отменить','ctrl z undo'],['redo','Повторить','redo'],['clear-editor','Очистить поле','удалить текст']]]
+      ];
+      let commandTrigger = null;
+      let commandPositionAnchor = null;
+      let activeCommand = 0;
       const paletteBar = element('div', { className: 'inline-form palette', hidden: true });
       for (const { title, color } of core.palette) {
         const swatch = button(title, 'swatch', 'swatch');
@@ -3286,7 +3686,9 @@
       previewArea.append(preview, element('p', { className: 'preview-note', textContent: 'Приблизительный вид. Размер превью и перенос изображений зависят от клиента Битрикс24.' }));
       workspace.append(canvas, source, previewArea);
       const editorChrome = element('div', { className: 'editor-chrome' });
-      editorChrome.append(nav, toolbar, workBar, paletteBar, urlBar);
+      editorChrome.append(toolbar);
+      const editorPopups = element('div', { className:'editor-popups' });
+      editorPopups.append(workBar, paletteBar, urlBar);
       center.append(diskBar, settingsPanel, workspace);
 
       const footer = element('footer');
@@ -3303,7 +3705,11 @@
       draftPicker.append(draftSummary, draftList);
       draftPicker.hidden = true;
       footer.append(status, group(recover, draftPicker, apply, send));
-      frame.append(header, editorChrome, center, delivery, footer);
+      const utilityStrip = element('div', { className:'utility-strip' });
+      utilityStrip.append(quickBar, editorPopups);
+      const editorMain = element('div', { className:'editor-main' });
+      editorMain.append(header, utilityStrip, center, delivery, footer, editorChrome, commandPanel, commandControls);
+      frame.append(editorMain, templatePanel);
       dialog.append(frame, mentionSlot);
       shadow.append(dialog, handoffNotice);
       document.body.append(host);
@@ -3402,12 +3808,279 @@
         workGrid.replaceChildren(...(choices.length ? choices : [element('span', { textContent: 'Ничего не найдено.' })]));
       }
 
+      function closeCommands(focus = false) {
+        if (commandPanel.hidden) return;
+        commandPanel.hidden = true;
+        commandTrigger = null;
+        const anchor = commandPositionAnchor?.button;
+        commandPositionAnchor = null;
+        commandsToggle.setAttribute('aria-expanded', 'false');
+        if (focus) {
+          if (anchor?.isConnected) anchor.focus({ preventScroll:true });
+          else if (state?.mode === 'source') source.focus();
+          else restoreSelection();
+        }
+      }
+
+      function renderCommands() {
+        const words = commandQuery.value.toLocaleLowerCase('ru').replace(/ё/g,'е').trim().split(/\s+/u).filter(Boolean);
+        let nextIndex = 0;
+        const groups = commandGroups.flatMap(([label, entries]) => {
+          if (state?.mode === 'source' && label !== 'Черновик') return [];
+          const matches = entries.filter(row => words.every(word => (label + ' ' + row.join(' ')).toLocaleLowerCase('ru').replace(/ё/g,'е').includes(word)));
+          if (!matches.length) return [];
+          const section = element('div', { className:'command-group' });
+          section.append(element('p', { textContent:label }));
+          for (const [action, title] of matches) {
+            const node = button(title, 'run-command', 'command-item');
+            node.dataset.command = action;
+            node.setAttribute('aria-current', String(nextIndex++ === activeCommand));
+            section.append(node);
+          }
+          return [section];
+        });
+        commandList.replaceChildren(...(groups.length ? groups : [element('p', { textContent:'Нет такой команды.' })]));
+      }
+
+      function rangeAnchor(range) {
+        if (!range || !canvas.contains(range.commonAncestorContainer)) return null;
+        const rect = range.getBoundingClientRect();
+        return rect.height > 0 ? rect : null;
+      }
+
+      function positionCommands() {
+        if (commandPanel.hidden || !commandPositionAnchor) return;
+        const { button: anchorButton, range, caret } = commandPositionAnchor;
+        const area = editorMain.getBoundingClientRect();
+        const writing = center.getBoundingClientRect();
+        const buttonRect = anchorButton?.getBoundingClientRect();
+        const anchor = (buttonRect?.height ? buttonRect : null) ?? rangeAnchor(range) ??
+          { left:writing.left + 18, right:writing.left + 18, top:writing.top + 16, bottom:writing.top + 34 };
+        const inset = 8, gap = 6;
+        const width = Math.min(caret ? 272 : 322, Math.max(100, writing.width - inset * 2));
+        const maxHeight = caret ? 180 : 260;
+        const belowStart = Math.max(writing.top + 4, anchor.bottom + gap);
+        const aboveEnd = Math.min(writing.bottom - 4, anchor.top - gap);
+        const below = Math.max(0, writing.bottom - inset - belowStart);
+        const above = Math.max(0, aboveEnd - writing.top - inset);
+        const flip = caret && below < maxHeight && above > below;
+        const room = flip ? above : below;
+        const height = Math.min(maxHeight, Math.max(46, room));
+        const x = Math.max(writing.left + inset, Math.min(writing.right - width - inset, anchor.left));
+        commandPanel.style.width = width + 'px';
+        commandPanel.style.maxHeight = height + 'px';
+        commandPanel.style.left = x - area.left + 'px';
+        const y = flip ? aboveEnd - commandPanel.offsetHeight : belowStart;
+        commandPanel.style.top = Math.max(writing.top + 4, Math.min(writing.bottom - commandPanel.offsetHeight - 4, y)) - area.top + 'px';
+        commandPanel.dataset.placement = flip ? 'above' : 'below';
+      }
+
+      function openCommands(trigger = null, anchorButton = null) {
+        if (!state?.ready || state.transferring || state.mode === 'preview') return;
+        if (!commandPanel.hidden) { closeCommands(true); return; }
+        closeWork();
+        closeUrl();
+        closeMention();
+        paletteBar.hidden = true;
+        colorToggle.setAttribute('aria-expanded', 'false');
+        styleMenu.open = false;
+        commandTrigger = trigger;
+        commandPositionAnchor = { button:anchorButton, range:trigger ?? state.range?.cloneRange(), caret:!anchorButton };
+        commandPanel.classList.toggle('at-caret', !anchorButton);
+        commandQuery.value = '';
+        activeCommand = 0;
+        commandPanel.hidden = false;
+        toolbar.hidden = true;
+        commandsToggle.setAttribute('aria-expanded', 'true');
+        renderCommands();
+        commandList.scrollTop = 0;
+        positionCommands();
+        commandQuery.focus({ preventScroll:true });
+      }
+
+      function runCommand(action) {
+        if (commandPanel.hidden || !state?.ready || state.mode === 'preview' ||
+            (state.mode === 'source' && !['undo','redo','clear-editor'].includes(action))) return;
+        const owner = state;
+        if (location.href !== owner.location || composer.context(window, owner.native) !== owner.key ||
+            composer.account(window) !== owner.account || !composer.composers(document).includes(owner.native)) {
+          closeCommands();
+          say('Диалог изменился. Откройте редактор снова.', true);
+          return;
+        }
+        const trigger = commandTrigger;
+        closeCommands();
+        if (trigger && canvas.contains(trigger.commonAncestorContainer) && trigger.toString() === '/') {
+          trigger.deleteContents();
+          trigger.collapse(true);
+          state.range = trigger;
+          restoreSelection();
+          record();
+        }
+        if (action === 'style-heading' || action === 'style-normal') { lineStyle(action.slice(6)); return; }
+        if (action === 'code') { lineStyle('code'); return; }
+        if (['bullet','number','todo','done','separator'].includes(action)) { lineAction(action); return; }
+        const target = [...commandControls.querySelectorAll('button'), linkToggle, quoteToggle].find(button => button.dataset.action === action);
+        target?.click();
+      }
+
+      let toolbarFrame = 0;
+      function syncSelectionToolbar() {
+        if (toolbarFrame) return;
+        toolbarFrame = requestAnimationFrame(() => {
+          toolbarFrame = 0;
+          if (!dialog.open || !state?.ready || state.mode !== 'visual' || !commandPanel.hidden) {
+            toolbar.hidden = true;
+            return;
+          }
+          if (!toolbar.hidden && (toolbar.contains(shadow.activeElement) || styleMenu.open)) return;
+          const selection = getSelection();
+          const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+          if (!range || range.collapsed || !canvas.contains(range.commonAncestorContainer) ||
+              shadow.activeElement !== canvas || !range.toString().trim()) {
+            toolbar.hidden = true;
+            return;
+          }
+          const text = range.getBoundingClientRect(), within = center.getBoundingClientRect(), area = editorMain.getBoundingClientRect();
+          if (!text.width || text.bottom < within.top || text.top > within.bottom) {
+            toolbar.hidden = true;
+            return;
+          }
+          toolbar.hidden = false;
+          const width = toolbar.offsetWidth, height = toolbar.offsetHeight;
+          const x = Math.max(8, Math.min(area.width - width - 8, (text.left + text.right - width) / 2 - area.left));
+          const above = text.top - height - 8;
+          const y = above >= within.top + 2 ? above : Math.min(within.bottom - height - 4, text.bottom + 8);
+          toolbar.style.left = x + 'px';
+          toolbar.style.top = Math.max(within.top + 2, y) - area.top + 'px';
+        });
+      }
+
+      function closeTemplatePanel(focus = false) {
+        if (templatePanel.hidden) return;
+        templatePanel.hidden = true;
+        dialog.removeAttribute('data-library-open');
+        if (state) state.templateTrial = null;
+        templateToggle.setAttribute('aria-expanded', 'false');
+        templateForm.hidden = true;
+        templateForm.dataset.templateId = '';
+        if (focus) templateToggle.focus({ preventScroll:true });
+      }
+
+      function templateNotice(message, error = false) {
+        templateStatus.textContent = message;
+        templateStatus.toggleAttribute('data-error', error);
+      }
+
+      function userTemplates() {
+        try { return templateLibrary.load(window.localStorage, state?.account); }
+        catch {
+          templateNotice('Не удалось прочитать свои шаблоны. Готовые по-прежнему доступны.', true);
+          return [];
+        }
+      }
+
+      function renderTemplates() {
+        if (templatePanel.hidden) return;
+        const entries = templateLibrary.filter(userTemplates(), templateScope.value, templateQuery.value);
+        const children = entries.map(item => {
+          const row = element('div', { className:'template-row' });
+          const insert = button('', 'template-insert', 'template-open', 'Вставить: ' + item.title);
+          insert.dataset.templateId = item.id;
+          insert.append(element('strong', { textContent:item.title }),
+            element('small', { textContent:item.detail ?? templateLibrary.categories[item.category] }));
+          row.append(insert);
+          if (item.own) {
+            const edit = button('Изменить', 'template-edit', '', 'Изменить: ' + item.title);
+            edit.dataset.templateId = item.id;
+            row.append(edit);
+          }
+          return row;
+        });
+        templateList.replaceChildren(...(children.length ? children : [
+          element('p', { textContent:templateScope.value === 'own' && !templateQuery.value ?
+            'Здесь будут твои шаблоны. Сохрани текущий черновик, чтобы добавить первый.' : 'Ничего не найдено.' })
+        ]));
+      }
+
+      function templateEntry(id) {
+        return templateLibrary.builtins.find(item => item.id === id) ?? userTemplates().find(item => item.id === id);
+      }
+
+      function validTemplateSession() {
+        return state?.ready && state.mode === 'visual' && !state.transferring &&
+          location.href === state.location && composer.account(window) === state.account &&
+          composer.context(window, state.native) === state.key && composer.composers(document).includes(state.native);
+      }
+
+      function insertTemplate(item) {
+        if (!item || !validTemplateSession()) return;
+        const before = value();
+        const trial = state.templateTrial;
+        const replacing = trial?.inserted === before;
+        const original = replacing ? trial.original : before;
+        const prefix = original.trim() ? original + '\n\n' : '';
+        const combined = prefix + item.text;
+        if (combined.length > 20000) {
+          templateNotice('Шаблон не влезает в черновик. Сократи текст перед вставкой.', true);
+          return;
+        }
+        state.history.stopGrouping();
+        record();
+        setVisual(combined);
+        canvas.focus();
+        if (!item.own) {
+          const row = prefix ? prefix.split('\n').length : 1;
+          const title = canvas.children[row];
+          if (title) {
+            const range = document.createRange();
+            range.selectNodeContents(title);
+            state.range = range;
+          }
+        }
+        restoreSelection();
+        record();
+        state.history.stopGrouping();
+        state.templateTrial = { original, inserted:combined };
+        templateNotice(item.title + ': другой шаблон заменит этот пример, пока он не отредактирован.');
+        say(replacing ? 'Заменил только вставленный шаблон.' : 'Шаблон вставлен в черновик.');
+      }
+
+      function showTemplateForm(item = null) {
+        if (!validTemplateSession() || !state.account) {
+          templateNotice('Сохранение своих шаблонов доступно после входа в Битрикс.', true);
+          return;
+        }
+        if (!item && !value().trim()) {
+          templateNotice('Сначала напиши сообщение или вставь готовый шаблон.', true);
+          return;
+        }
+        templateForm.dataset.templateId = item?.id ?? '';
+        templateName.value = item?.title ?? '';
+        templateCategory.value = item?.category ?? (Object.hasOwn(templateLibrary.categories, templateScope.value) ? templateScope.value : 'team');
+        templateUseDraft.checked = false;
+        templateUseDraftLabel.hidden = !item;
+        templateRemove.hidden = !item;
+        templateRemove.textContent = 'Удалить';
+        templateRemove.dataset.confirm = '';
+        templateForm.hidden = false;
+        templateNotice(item ? 'Можно изменить название и группу или взять текст из редактора.' : 'Сохраняется текст из редактора. Сообщение не отправляется.');
+        templateName.focus();
+      }
+
+      function templateDraftText() {
+        const text = value().trim();
+        if (!text || text.length > templateLibrary.bodyLimit) throw Error('Для шаблона нужен текст длиной до 12 000 символов.');
+        if (/\[disk=\d+\]/i.test(text)) throw Error('Убери отдельные вложения Диска. В шаблоне можно сохранить ссылки на материалы.');
+        return core.outgoing(text, knownAttachments(), origin, state.known);
+      }
+
       function closeWork(focus = false) {
         if (workBar.hidden) return;
         workBar.hidden = true;
         workToggle.setAttribute('aria-expanded', 'false');
         workGrid.replaceChildren();
-        if (focus) workToggle.focus({ preventScroll: true });
+        if (focus) restoreSelection();
       }
 
       function insertWork(item) {
@@ -3457,7 +4130,7 @@
           composer.account(window) === owner.account && composer.composers(document).includes(owner.native);
       }
 
-      async function openMention(triggerRange = null) {
+      async function openMention(triggerRange = null, anchorButton = null) {
         if (!state?.ready || state.transferring || state.mode !== 'visual') return;
         if (mentionPicker) { closeMention(true); return; }
         if (!mentionContext(state) || !state.account) { say('Откройте редактор из нужного чата.', true); return; }
@@ -3478,8 +4151,18 @@
           const Native = window.BX?.UI?.EntitySelector?.Dialog;
           if (mentionPicker !== picker) return;
           if (typeof Native !== 'function' || !mentionContext(picker.owner)) { fail(); return; }
+          const reference = anchorButton?.getBoundingClientRect();
+          const bounds = reference?.height ? reference : rangeAnchor(triggerRange ?? picker.range);
+          const area = center.getBoundingClientRect();
+          mentionPortal.replaceChildren(mentionAnchor);
+          const viewport = mentionPortal.getBoundingClientRect();
+          const x = bounds?.left ?? area.left + 18;
+          const y = bounds?.top ?? area.top + 10;
+          mentionAnchor.style.left = Math.max(area.left + 4, Math.min(area.right - 4,x)) - viewport.left + 'px';
+          mentionAnchor.style.top = Math.max(8,Math.min(innerHeight - 18,y)) - viewport.top + 'px';
+          mentionAnchor.style.height = Math.min(34,Math.max(14,bounds?.height ?? 20)) + 'px';
           picker.native = new Native({
-            targetNode: mentionToggle,
+            targetNode: mentionAnchor,
             context: 'BETTERBITRIX_EDITOR_MENTION',
             multiple: false,
             enableSearch: true,
@@ -3761,10 +4444,13 @@
         const text = value();
         state.history.stopGrouping();
         state.mode = name;
+        closeTemplatePanel();
         closeMention();
         closeWork();
         canvas.hidden = name !== 'visual';
-        toolbar.hidden = name !== 'visual';
+        closeCommands();
+        toolbar.hidden = true;
+        quickAvailability(name);
         source.hidden = name !== 'source';
         previewArea.hidden = name !== 'preview';
         paletteBar.hidden = true;
@@ -3990,6 +4676,9 @@
         save();
         for (const local of state.files.values()) URL.revokeObjectURL(local.objectUrl);
         const focus = applied ? state.native : state.launch;
+        closeCommands();
+        toolbar.hidden = true;
+        closeTemplatePanel();
         closeMention();
         closeWork();
         state = null;
@@ -4537,6 +5226,7 @@
       dialog.addEventListener('click', event => {
         if (event.composedPath().includes(mentionPortal)) return;
         if (!styleMenu.contains(event.target)) styleMenu.open = false;
+        if (!commandPanel.contains(event.target) && !commandsToggle.contains(event.target)) closeCommands();
         if (!draftPicker.contains(event.target)) draftPicker.open = false;
         if (!workBar.contains(event.target) && !workToggle.contains(event.target)) closeWork();
         const control = event.target.closest('button[data-action]');
@@ -4581,6 +5271,67 @@
           case 'wide': case 'narrow': preview.toggleAttribute('data-narrow', action === 'narrow'); mode('preview'); break;
           case 'quote': case 'bullet': case 'number': case 'separator': lineAction(action); break;
           case 'link': case 'media': showUrl(action); break;
+          case 'quick-tool': {
+            const tool = control.dataset.quick;
+            if (state.transferring) break;
+            if (['bullet','number','separator'].includes(tool)) lineAction(tool);
+            else if (tool === 'mention') void openMention(null, control);
+            else {
+              const target = [...toolbar.querySelectorAll('button'), ...commandControls.querySelectorAll('button')]
+                .find(node=>node.dataset.action===tool);
+              target?.click();
+            }
+            refreshQuickFormatting();
+            break;
+          }
+          case 'editor-commands': openCommands(null, control); break;
+          case 'run-command': runCommand(control.dataset.command); break;
+          case 'template-library':
+            if (!templatePanel.hidden) { closeTemplatePanel(true); break; }
+            if (!validTemplateSession()) break;
+            closeMention();
+            closeWork();
+            closeUrl();
+            paletteBar.hidden = true;
+            colorToggle.setAttribute('aria-expanded', 'false');
+            templateQuery.value = '';
+            templateScope.value = '';
+            templateSave.disabled = !state.account;
+            templatePanel.hidden = false;
+            dialog.setAttribute('data-library-open', '');
+            templateToggle.setAttribute('aria-expanded', 'true');
+            templateNotice('Выбери пример. Перед отправкой проверь время, ссылки и контакты.');
+            renderTemplates();
+            templateQuery.focus({ preventScroll:true });
+            break;
+          case 'template-close': closeTemplatePanel(true); break;
+          case 'template-insert': insertTemplate(templateEntry(control.dataset.templateId)); break;
+          case 'template-create': showTemplateForm(); break;
+          case 'template-edit': {
+            const item = templateEntry(control.dataset.templateId);
+            if (item?.own) showTemplateForm(item);
+            break;
+          }
+          case 'template-cancel':
+            templateForm.hidden = true;
+            templateNotice('');
+            templateQuery.focus();
+            break;
+          case 'template-remove':
+            if (!validTemplateSession() || !templateForm.dataset.templateId) break;
+            if (!templateRemove.dataset.confirm) {
+              templateRemove.dataset.confirm = 'true';
+              templateRemove.textContent = 'Подтвердить удаление';
+              break;
+            }
+            try {
+              templateLibrary.remove(window.localStorage, state.account, templateForm.dataset.templateId);
+              templateForm.hidden = true;
+              templateNotice('Шаблон удалён. Черновик не изменился.');
+              renderTemplates();
+              templateQuery.focus();
+            } catch { templateNotice('Не удалось удалить свой шаблон.', true); }
+            break;
           case 'mention': void openMention(); break;
           case 'work-emoji':
             if (!workBar.hidden) { closeWork(); break; }
@@ -4683,8 +5434,69 @@
           }
         }
       });
+      quickBar.addEventListener('focusin', event => {
+        if (quickFocusable().includes(event.target)) quickFocusAt(event.target);
+      });
+      quickBar.addEventListener('keydown', event => {
+        if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey ||
+            (event.target.matches('select') && ['Home','End'].includes(event.key))) return;
+        const controls = quickFocusable();
+        const index = controls.indexOf(event.target);
+        if (index < 0) return;
+        event.preventDefault();
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? controls.length - 1 :
+          (index + (event.key === 'ArrowRight' ? 1 : -1) + controls.length) % controls.length;
+        quickFocusAt(controls[next], true);
+      });
+      quickBar.addEventListener('mousedown', event => {
+        if (event.target.closest('button')) event.preventDefault();
+      });
+      quickStyle.addEventListener('change', () => {
+        const style = quickStyle.value;
+        quickStyle.value = '';
+        if (style && state?.ready && state.mode === 'visual' && !state.transferring) lineStyle(style);
+      });
+      quickSize.addEventListener('change', () => {
+        const size = quickSize.value;
+        quickSize.value = '';
+        if (!size || !state?.ready || state.mode !== 'visual' || state.transferring) return;
+        if (state.range && !state.range.collapsed) formatSelection('fontSize', size + 'px');
+        else lineStyle(size);
+      });
       toolbar.addEventListener('mousedown', event => { if (event.target.closest('button')) event.preventDefault(); });
       dialog.addEventListener('pointerdown', rememberSelection);
+      templateQuery.addEventListener('input', renderTemplates);
+      templateScope.addEventListener('change', () => {
+        templateForm.hidden = true;
+        templateNotice('');
+        renderTemplates();
+      });
+      templateForm.addEventListener('submit', event => {
+        event.preventDefault();
+        if (!validTemplateSession()) {
+          templateNotice('Диалог изменился. Открой редактор снова.', true);
+          return;
+        }
+        const id = templateForm.dataset.templateId || null;
+        try {
+          const text = !id || templateUseDraft.checked ? templateDraftText() : undefined;
+          templateLibrary.save(window.localStorage, state.account, {
+            id, title:templateName.value, category:templateCategory.value, text
+          });
+          templateForm.hidden = true;
+          templateScope.value = 'own';
+          templateQuery.value = '';
+          templateNotice('Шаблон сохранён в «Мои» в этом браузере.');
+          renderTemplates();
+          templateQuery.focus();
+        } catch (error) { templateNotice(error.message || 'Не удалось сохранить шаблон.', true); }
+      });
+      templatePanel.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        closeTemplatePanel(true);
+      });
       workFilter.addEventListener('input', renderWorkChoices);
       workBar.addEventListener('keydown', event => {
         if (event.key === 'Escape') {
@@ -4693,7 +5505,36 @@
           closeWork(true);
         }
       });
-      document.addEventListener('selectionchange', rememberSelection);
+      document.addEventListener('selectionchange', () => { rememberSelection(); refreshQuickFormatting(); syncSelectionToolbar(); });
+      center.addEventListener('scroll', () => { syncSelectionToolbar(); positionCommands(); }, { passive:true });
+      quickBar.addEventListener('scroll', positionCommands, { passive:true });
+      canvas.addEventListener('focus', syncSelectionToolbar);
+      canvas.addEventListener('blur', syncSelectionToolbar);
+      window.addEventListener('resize', () => { syncSelectionToolbar(); positionCommands(); });
+      commandQuery.addEventListener('input', () => { activeCommand = 0; renderCommands(); commandList.scrollTop = 0; positionCommands(); });
+      commandPanel.addEventListener('keydown', event => {
+        const items = [...commandList.querySelectorAll('[data-command]')];
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          closeCommands(true);
+        } else if (['ArrowDown','ArrowUp'].includes(event.key) && items.length) {
+          event.preventDefault();
+          activeCommand = (activeCommand + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+          items.forEach((item, index) => item.setAttribute('aria-current', String(index === activeCommand)));
+          items[activeCommand].scrollIntoView({ block:'nearest' });
+        } else if (event.key === 'Enter' && event.target === commandQuery && items[activeCommand]) {
+          event.preventDefault();
+          runCommand(items[activeCommand].dataset.command);
+        }
+      });
+      dialog.addEventListener('keydown', event => {
+        if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'p' &&
+            state?.mode !== 'preview' && !event.composedPath().includes(mentionPortal)) {
+          event.preventDefault();
+          openCommands();
+        }
+      });
       for (const type of ['keydown', 'keyup', 'input', 'paste', 'drop']) {
         dialog.addEventListener(type, event => {
           if (!event.composedPath().includes(mentionPortal)) event.stopPropagation();
@@ -4701,8 +5542,12 @@
       }
       dialog.addEventListener('cancel', event => {
         event.preventDefault();
-        if (mentionPicker) {
+        if (!commandPanel.hidden) {
+          closeCommands(true);
+        } else if (mentionPicker) {
           closeMention(true);
+        } else if (!templatePanel.hidden) {
+          closeTemplatePanel(true);
         } else if (!workBar.hidden) {
           closeWork(true);
         } else if (draftPicker.open) {
@@ -4741,14 +5586,12 @@
         if (id) void uploadFiles();
       });
       accent.addEventListener('change', () => {
-        if (accent.value) preset(...accent.value.split(':'));
+        if (!accent.value) return;
+        if (validTemplateSession()) {
+          state.templateTrial = null;
+          preset(...accent.value.split(':'));
+        }
         accent.value = '';
-      });
-      extras.addEventListener('change', () => {
-        if (extras.value === 'code') lineStyle('code');
-        else if (extras.value === 'link') showUrl('link');
-        else if (extras.value) lineAction(extras.value);
-        extras.value = '';
       });
       picker.addEventListener('change', () => chooseColor(picker.value));
       thumbnails.addEventListener('change', updateMediaForm);
@@ -4757,15 +5600,16 @@
       canvas.addEventListener('input', event => {
         rememberSelection();
         record(event);
-        if (event.data !== '+' || event.isComposing || event.inputType !== 'insertText') return;
+        if (!['+','/'].includes(event.data) || event.isComposing || event.inputType !== 'insertText') return;
         const caret = state?.range;
         const node = caret?.startContainer, offset = caret?.startOffset;
         if (!caret?.collapsed || node?.nodeType !== 3 || offset < 1 ||
-            node.data[offset - 1] !== '+' || (offset > 1 && !/\s/u.test(node.data[offset - 2])) ||
+            node.data[offset - 1] !== event.data || (offset > 1 && !/\s/u.test(node.data[offset - 2])) ||
             node.parentElement?.closest('code')) return;
         const trigger = caret.cloneRange();
         trigger.setStart(node, offset - 1);
-        void openMention(trigger);
+        if (event.data === '/') openCommands(trigger);
+        else void openMention(trigger);
       });
       canvas.addEventListener('keydown', event => {
         nextParagraph(event);

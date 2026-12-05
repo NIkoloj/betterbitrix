@@ -1,7 +1,9 @@
 BetterBitrix userscript
-Version: 2.4.21
+Version: 2.4.22
 
 Included:
+- full-height template library with 15 examples, search and per-account local templates;
+- compact formatting toolbar with anchored More, slash commands, and native mention picker;
 - employee mentions via the native Bitrix picker in the editor;
 - readable links, quick replies, and code blocks in dark chat;
 - collapsible chat list with native avatars and high-contrast unread counts;
