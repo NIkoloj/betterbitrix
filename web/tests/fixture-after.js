@@ -507,6 +507,49 @@
     themeElement('outgoing').parentElement.append(lateTime);
     check(getComputedStyle(lateTime).webkitTextFillColor === 'rgb(189, 207, 223)',
       'new timestamps are themed without scanning or changing the message DOM');
+    const statusFixture=document.createElement('span');
+    statusFixture.className='bx-im-message-status__container';
+    statusFixture.innerHTML='<span class="bx-im-message-status__date">20:25</span>'+
+      '<span class="bx-im-message-status__icon --sent" style="opacity:.45"></span>'+
+      '<span class="bx-im-message-status__icon --read"></span>'+
+      '<span class="bx-im-message-status__icon --error"></span>';
+    lateTime.after(statusFixture);
+    const [sent,readReceipt,sendError]=[...statusFixture.querySelectorAll('.bx-im-message-status__icon')];
+    check(getComputedStyle(sent).opacity==='1' && getComputedStyle(sent).filter==='brightness(0) invert(0.9)' &&
+      getComputedStyle(readReceipt).filter==='none' && getComputedStyle(sendError).filter==='none',
+      'only the single sent check is brightened; read and error keep their native appearance');
+    const reactionTypes=['like','kiss','laugh','wonder','cry','angry','facepalm'];
+    const reactionFixture=document.createElement('section');
+    reactionFixture.className='popup-window reaction-select-popup';
+    reactionFixture.style.cssText='position:fixed;top:10px;left:10px;z-index:2147483640;background:white';
+    reactionFixture.innerHTML='<div class="popup-window-content" style="background:white"><div class="reaction-select_container">'+
+      '<div class="reaction-select_list" style="display:flex">'+reactionTypes.map(id =>
+        '<div class="reaction-select_reaction-icon-item" style="position:relative" data-reaction="'+id+'">'+
+        '<div class="reaction-select_reaction-hover-area" style="position:absolute;inset:0;z-index:1"></div>'+
+        '<div class="reaction-select_reaction-icon" style="width:34px;height:34px"><svg width="34" height="34"></svg></div></div>').join('')+
+      '</div></div></div>';
+    document.body.append(reactionFixture);
+    const reactionBadge=document.createElement('span');
+    reactionBadge.innerHTML='<span class="bx-im-reaction-list__item_icon reaction-icon_wonder"></span><span>3</span>';
+    lateTime.after(reactionBadge);
+    const reactionIcons=[...reactionFixture.querySelectorAll('.reaction-select_reaction-icon')];
+    const reactionGlyphs=reactionIcons.map(el => getComputedStyle(el,'::after').content);
+    const nativeReactionClicks=[];
+    for(const el of reactionIcons){
+      const target=el.previousElementSibling;
+      target.addEventListener('click',()=>nativeReactionClicks.push(el.parentElement.dataset.reaction));
+      const rect=target.getBoundingClientRect();
+      document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)?.click();
+    }
+    check(getComputedStyle(reactionFixture).backgroundColor==='rgb(26, 40, 54)' &&
+      getComputedStyle(reactionFixture.firstElementChild).backgroundColor==='rgb(26, 40, 54)' &&
+      reactionGlyphs.join(',')===['👍','❤️','😄','👀','😢','👎','🤡'].map(x=>JSON.stringify(x)).join(',') &&
+      reactionIcons.every(el => getComputedStyle(el).backgroundImage==='none') &&
+      reactionIcons.every(icon => getComputedStyle(icon.firstElementChild).visibility==='hidden'),
+      'the native reaction popup uses the dark palette and the seven standard emoji');
+    check(nativeReactionClicks.join(',')===reactionTypes.join(',') &&
+      getComputedStyle(reactionBadge.firstElementChild,'::after').content===reactionGlyphs[3] && reactionBadge.textContent==='3',
+      'each original reaction target still receives clicks; message badges match without changing the count');
     check(themeBackground('in-quote') === 'rgb(46, 69, 90)' && themeBackground('out-quote') === 'rgb(50, 94, 135)' &&
       getComputedStyle(themeElement('out-quote')).boxShadow.includes('rgb(100, 175, 229)') &&
       contrast(fill('out-quote-text'),themeBackground('out-quote')) >= 4.5 &&
@@ -665,6 +708,13 @@
       foreground('native-send') === 'rgb(0, 96, 158)' &&
       themeBackground('native-code') === 'rgb(239, 243, 249)',
       'light theme restores native BBCode action and code styles');
+    check(getComputedStyle(reactionFixture).backgroundColor==='rgb(255, 255, 255)' &&
+      getComputedStyle(reactionIcons[1],'::after').content===reactionGlyphs[1] &&
+      getComputedStyle(sent).opacity==='0.45' && getComputedStyle(sent).filter==='none',
+      'light theme keeps the new reaction icons but restores the native popup and status appearance');
+    reactionFixture.remove();
+    statusFixture.remove();
+    reactionBadge.remove();
     await waitFor(() => root.adoptedStyleSheets.length === 1, 'editor follows the system again in native mode');
     check(searchBg(searchShell) === 'rgb(255, 255, 255)' && searchBg(results) === 'rgb(255, 255, 255)' &&
       searchForeground('.bx-im-search-item__item-text') === 'rgb(153, 153, 153)',

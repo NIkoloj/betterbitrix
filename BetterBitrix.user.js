@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterBitrix
 // @namespace    local.bitrix-eight-hours
-// @version      2.4.22
+// @version      2.4.23
 // @description  Рабочий таймер, созвоны и визуальный редактор сообщений Bitrix.
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @supportURL   https://github.com/NIkoloj/betterbitrix/issues
@@ -857,6 +857,38 @@
     ui.showAllMeetings.disabled=!uid;
     ui.meetingsToggle.classList.toggle('active',!ui.meetingsPane.hidden);
   }
+  // Paint native ReactionsSelect glyphs only. Leave its click/touch targets and reaction IDs intact.
+  function installChatReactionStyle() {
+    if (document.getElementById('b24-chat-reaction-style')) return;
+    const chat='body:has(:is(.bx-im-dialog-chat__block,.bx-im-content-chat__container,.bx-im-reaction-list__item_icon))';
+    const picker=chat+' .reaction-select_container';
+    const dark='[data-betterbitrix-chat-theme="dark"] ';
+    const popup=chat+' :is(.reaction-select-popup,.popup-window[id^="reactions-list-"]:has(.reaction-select_container))';
+    const emoji={like:'👍',kiss:'❤️',laugh:'😄',wonder:'👀',cry:'😢',angry:'👎',facepalm:'🤡'};
+    const menuIcons=[], messageIcons=[], glyphs=[];
+    for(const [id,glyph] of Object.entries(emoji)) {
+      const item=picker+' [data-reaction="'+id+'"] .reaction-select_reaction-icon';
+      const badge=chat+' .bx-im-reaction-list__item_icon.reaction-icon_'+id;
+      menuIcons.push(item);messageIcons.push(badge);
+      glyphs.push(item+'::after, '+badge+'::after {content:'+JSON.stringify(glyph)+';}');
+    }
+    const joined=[...menuIcons,...messageIcons].join(', ');
+    const pseudo=list=>list.map(selector=>selector+'::after').join(', ');
+    const iconCss=joined+' {display:inline-grid!important;place-items:center;background-image:none!important;}\n'+
+      pseudo([...menuIcons,...messageIcons])+' {display:block;grid-area:1/1;line-height:1;font-family:"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif;font-weight:400;font-style:normal;pointer-events:none;}\n'+
+      pseudo(menuIcons)+' {font-size:28px;}\n'+
+      pseudo(messageIcons)+' {font-size:16px;}\n'+
+      menuIcons.map(selector=>selector+' > :is(svg,canvas)').join(', ')+' {grid-area:1/1;visibility:hidden!important;}\n'+
+      glyphs.join('\n');
+    const style=document.createElement('style'); style.id='b24-chat-reaction-style';
+    style.textContent=iconCss+'\n'+
+      dark+popup+', '+dark+popup+' > .popup-window-content, '+dark+picker+' {background-color:var(--bb-chat-panel)!important;background-image:none!important;border-radius:25px;}\n'+
+      dark+popup+' {box-shadow:0 6px 20px #0007,inset 0 0 0 1px var(--bb-chat-border)!important;}';
+    (document.head || document.documentElement).append(style);
+  }
+  if (document.body) installChatReactionStyle();
+  else document.addEventListener('DOMContentLoaded',installChatReactionStyle,{once:true});
+
   // Theme the Bitrix messenger without changing its layout or media.
   const chatThemeAttr='data-betterbitrix-chat-theme';
   const chatThemeStore='chatTheme';
@@ -1022,6 +1054,11 @@
           color:var(--bb-chat-muted)!important;
           -webkit-text-fill-color:currentColor!important;
           opacity:1!important;
+        }
+        /* Sent (one check) remains distinguishable from read, pending and error. */
+        [data-betterbitrix-chat-theme="dark"] :is(.bx-im-message-status__icon.--sent,.bx-im-message-status__status.--sent,.bx-im-message-status__icon.--delivered,.bx-im-message-status__status.--delivered,.bx-im-message-status__icon.--unread,.bx-im-message-status__status.--unread,.bx-im-message-status__icon-sent,.bx-im-message-status__icon_delivered),
+        [data-betterbitrix-chat-theme="dark"] .bx-im-message-status__date + :is(.bx-im-message-status__icon,.bx-im-message-status__status):not(:is([class*=" --"],[data-status])) {
+          opacity:1!important;filter:brightness(0) invert(.9)!important;
         }
         /* Reply and forwarded-message previews use native layout and click targets. */
         [data-betterbitrix-chat-theme="dark"] .bx-im-message-base__body {

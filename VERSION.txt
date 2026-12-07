@@ -1,7 +1,8 @@
 BetterBitrix userscript
-Version: 2.4.22
+Version: 2.4.23
 
 Included:
+- standard emoji for native chat reactions, dark reaction picker, and a brighter sent check;
 - full-height template library with 15 examples, search and per-account local templates;
 - compact formatting toolbar with anchored More, slash commands, and native mention picker;
 - employee mentions via the native Bitrix picker in the editor;
