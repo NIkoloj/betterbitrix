@@ -1,7 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const C=require('../BetterBitrix.user.js');
+const C=require('../web/BetterBitrix.core.js');
 const arm={taskId:129769,userId:1178,date:'2026-10-01'};
 const base={url:'https://b24.entgld.com/bitrix/services/main/ajax.php?action=tasks.task.elapsedTime.add',method:'POST',contentType:'application/json',body:JSON.stringify({sessid:'old-secret',taskId:129769,fields:{SECONDS:28800,COMMENT_TEXT:C.MARKER,USER_ID:1178}})};
 const compile=(raw=base)=>C.compile(raw,arm,1178);
@@ -174,7 +174,7 @@ test('recurring calendar dates accept localized and formatted occurrence dates',
  assert.equal(C.calendarEventOnDay({RRULE,DATE_FROM:'10/02/2026 10:00:00'},'2026-10-02',context),true);
 });
 test('header UI keeps timer and compact settings on the same row',()=>{
- const source=fs.readFileSync(require.resolve('../BetterBitrix.user.js'),'utf8');
+ const source=fs.readFileSync(require.resolve('../web/BetterBitrix.core.js'),'utf8');
  assert.match(source,/@name\s+BetterBitrix/);assert.match(source,/<header class="bar" id="bar" aria-label="BetterBitrix">/);
  assert.match(source,/@updateURL\s+https:\/\/nikoloj\.github\.io\/betterbitrix\/BetterBitrix\.meta\.js/);
  assert.match(source,/@downloadURL\s+https:\/\/nikoloj\.github\.io\/betterbitrix\/BetterBitrix\.user\.js/);
@@ -184,11 +184,11 @@ test('header UI keeps timer and compact settings on the same row',()=>{
  assert.match(source,/ui\.primaryText\.textContent=label/);
 });
 test('UI exposes icon-only quick eight-hour action',()=>{
- const source=fs.readFileSync(require.resolve('../BetterBitrix.user.js'),'utf8');
+ const source=fs.readFileSync(require.resolve('../web/BetterBitrix.core.js'),'utf8');
  assert.match(source,/id="quickAdd"[^>]+aria-label="Записать 8 часов сразу"/);assert.match(source,/ui\.quickAdd\.onclick=\(\)=>addDay\(28800\)/);
 });
 test('UI exposes calendar and locally configured daily-call actions',()=>{
- const source=fs.readFileSync(require.resolve('../BetterBitrix.user.js'),'utf8');
+ const source=fs.readFileSync(require.resolve('../web/BetterBitrix.core.js'),'utf8');
  assert.match(source,/id="meetingsToggle"/);assert.match(source,/calendar\.event\.get/);assert.match(source,/event\?\.DESCRIPTION,event\?\.\['~DESCRIPTION'\]/);
  assert.match(source,/id="daily"/);assert.match(source,/id="dailyUrl"/);
 });

@@ -3,9 +3,9 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
-const C=require('../../BetterBitrix.user.js');
+const C=require('../../web/BetterBitrix.core.js');
 const runtimeSource=fs.readFileSync(path.join(__dirname,'../extension/runtime.js'),'utf8');
-const browserSource=fs.readFileSync(path.join(__dirname,'../../BetterBitrix.user.js'),'utf8').replace(/\}\)\(\);\s*$/, 'window.__browser={startWorkDay,togglePause,finishWorkDay,addDay};})();');
+const browserSource=fs.readFileSync(path.join(__dirname,'../../web/BetterBitrix.core.js'),'utf8').replace(/\}\)\(\);\s*$/, 'window.__browser={startWorkDay,togglePause,finishWorkDay,addDay};})();');
 const prefix='b24-eight-hours-v1:';
 const origin='https://b24.entgld.com';
 function fixture(order=['desktop']) {
@@ -153,6 +153,6 @@ for(const order of [['browser','desktop'],['desktop','browser']]) {
   });
 }
   test('desktop runtime includes the current browser calendar core',()=>{
-    const browser=fs.readFileSync(path.join(__dirname,'../../BetterBitrix.user.js'),'utf8');
+    const browser=fs.readFileSync(path.join(__dirname,'../../web/BetterBitrix.core.js'),'utf8');
     assert.ok(runtimeSource.includes(browser.slice(browser.indexOf('  function decodeLinkEntities'),browser.indexOf('  const Core='))));
 });

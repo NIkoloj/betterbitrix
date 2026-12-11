@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
-let source = fs.readFileSync(path.join(root, '../BetterBitrix.user.js'), 'utf8');
+let source = fs.readFileSync(path.join(root, '../web/BetterBitrix.core.js'), 'utf8');
 const end = source.indexOf('  function refresh() {');
 if (end < 0 || !source.includes('window.__b24EightHoursInstalled')) throw Error('Unexpected upstream snapshot');
 source = source.slice(0, end).replaceAll('__b24EightHoursInstalled', '__betterBitrixDesktopInstalled');

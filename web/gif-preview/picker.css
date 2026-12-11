@@ -1,0 +1,18 @@
+:host{display:inline-flex!important;align-items:center;color:#8f9aa4;vertical-align:middle}
+:host([data-betterbitrix-editor-gif]){display:contents!important}
+button,input{font:inherit}button{cursor:pointer}button:disabled{cursor:default}
+.launch{width:26px;height:26px;display:grid;place-items:center;border:0;border-radius:6px;color:inherit;background:transparent;padding:0}
+.launch svg{width:24px;height:24px;display:block}.launch:hover,.launch[aria-expanded=true]{background:#8c9aaa25;color:var(--bb-chat-link,#3286bf)}
+.launch:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #53a9ec;outline-offset:2px}
+.panel{box-sizing:border-box;position:fixed;inset:auto;margin:0;width:min(342px,calc(100vw - 16px));max-height:var(--gif-height,75vh);overflow:auto;padding:12px;border:1px solid #dce5ed;border-radius:14px;background:#fff;color:#203245;box-shadow:0 12px 30px #15283d40;font:13px/1.35 system-ui,sans-serif}
+.panel.dark{color-scheme:dark;background:var(--bb-chat-panel,#1a2836);border-color:#3a4b60;color:#eef6ff;box-shadow:0 12px 30px #06101a70}
+.panel[hidden]{display:none}
+header,form,footer{display:flex;align-items:center;gap:7px}header{justify-content:space-between;margin-bottom:8px}header strong{font-size:15px}
+footer{justify-content:space-between;margin-top:8px}footer a{color:inherit;font-weight:650}footer img{width:85px;height:auto;display:block}
+form input{box-sizing:border-box;width:100%;min-width:0;padding:7px 9px;border:1px solid #9aa8b286;border-radius:7px;color:inherit;background:transparent}
+.action{padding:7px 9px;border:0;border-radius:7px;white-space:nowrap;color:#fff;background:#176ab0}.action.secondary{background:#8999a326;color:inherit}.action:disabled{opacity:.55}
+.status{margin:8px 0;min-height:17px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.tile{border:0;border-radius:7px;background:#8399ad25;display:grid;place-items:center;aspect-ratio:1.3;min-width:0;overflow:hidden;padding:0}.tile img{width:100%;height:100%;min-height:0;object-fit:contain}
+.config{margin:7px 0;color:inherit}.config p{margin:5px 0 7px}.more[hidden],.config[hidden],form[hidden],.grid[hidden]{display:none}
+.notice{position:fixed;right:16px;bottom:76px;z-index:2147483640;padding:8px 11px;background:#223447;color:#fff;border-radius:7px;box-shadow:0 4px 16px #0005;font:13px system-ui}.notice[hidden]{display:none}
+.config-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}

@@ -3,7 +3,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const target = path.join(__dirname, '../BetterBitrix.user.js');
+const { integrated } = require('./gif-preview/integrated.cjs');
+const target = path.join(__dirname, 'BetterBitrix.core.js');
 const begin = '  // BEGIN GENERATED CHAT EDITOR';
 const end = '  // END GENERATED CHAT EDITOR';
 const source = fs.readFileSync(target, 'utf8');
@@ -13,7 +14,7 @@ const from = normalized.indexOf(begin);
 const to = normalized.indexOf(end);
 
 if (from < 0 || to < from || normalized.lastIndexOf(begin) !== from || normalized.lastIndexOf(end) !== to) {
-  throw Error('Expected one generated chat editor section in BetterBitrix.user.js');
+  throw Error('Expected one generated chat editor section in BetterBitrix.core.js');
 }
 
 const modules = ['core', 'disk', 'viewer', 'composer', 'settings', 'examples', 'work-emoji', 'templates', 'styles', 'editor'].map(name =>
@@ -38,6 +39,14 @@ const editor = [
 
 const built = (normalized.slice(0, from) + editor + normalized.slice(to)).replace(/\n/g, eol);
 if (built !== source) {
-  if (process.argv.includes('--check')) throw Error('Run node web/build.cjs to refresh BetterBitrix.user.js');
+  if (process.argv.includes('--check')) throw Error('Run node web/build.cjs to refresh BetterBitrix.core.js');
   fs.writeFileSync(target, built);
+}
+
+const releasePath = path.join(__dirname, '../BetterBitrix.user.js');
+const releaseHeader = fs.readFileSync(path.join(__dirname, '../BetterBitrix.meta.js'), 'utf8').replace(/\r\n/g, '\n');
+const release = integrated(built.replace(/\r\n/g, '\n'), releaseHeader);
+if (fs.readFileSync(releasePath, 'utf8').replace(/\r\n/g, '\n') !== release) {
+  if (process.argv.includes('--check')) throw Error('Run node web/build.cjs to refresh the distribution');
+  fs.writeFileSync(releasePath, release);
 }

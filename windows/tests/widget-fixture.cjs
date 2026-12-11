@@ -4,7 +4,7 @@ const path=require('node:path');
 const http=require('node:http');
 const vm=require('node:vm');
 const root=path.resolve(__dirname,'..');
-const original=fs.readFileSync(path.join(root,'../BetterBitrix.user.js'),'utf8');
+const original=fs.readFileSync(path.join(root,'../web/BetterBitrix.core.js'),'utf8');
 const companion=fs.readFileSync(path.join(root,'companion/BetterBitrixPortable.user.js'),'utf8');
 for(const script of [original,companion])new vm.Script(script);
 const server=http.createServer((request,response)=>{

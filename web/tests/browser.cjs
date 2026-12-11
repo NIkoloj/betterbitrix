@@ -63,7 +63,7 @@ async function main() {
   const portable = await fs.readFile(path.join(__dirname, '../../windows/extension/runtime.js'), 'utf8');
   const fixture = await fs.readFile(path.join(__dirname, 'fixture.html'), 'utf8');
   const html = fixture.replace('<meta charset="utf-8">',
-    '<meta charset="utf-8"><script src="/BetterBitrix.user.js"></script><script src="/portable-runtime.js"></script>');
+    '<meta charset="utf-8"><script src="/gm-fixture.js"></script><script src="/BetterBitrix.user.js"></script><script src="/portable-runtime.js"></script>');
   const temp = await fs.realpath(os.tmpdir());
   const sandbox = await fs.mkdtemp(path.join(temp, 'betterbitrix-browser-'));
   const profile = path.join(sandbox, 'profile');
@@ -77,6 +77,8 @@ async function main() {
       response.writeHead(200, { 'Content-Type':'text/html; charset=utf-8' }).end(await fs.readFile(path.join(__dirname,'poll-result.fixture.html')));
     } else if (['/bitrix/components/bitrix/voting.im.edit/slider.php','/other-slider'].includes(url.pathname)) {
       response.writeHead(200, { 'Content-Type':'text/html; charset=utf-8' }).end(await fs.readFile(path.join(__dirname,'poll-slider.fixture.html')));
+    } else if (url.pathname === '/gm-fixture.js') {
+      response.writeHead(200, {'Content-Type':'text/javascript; charset=utf-8'}).end('window.unsafeWindow=window;window.GM_getValue=(key,fallback)=>fallback;window.GM_setValue=()=>{};window.GM_deleteValue=()=>{};window.GM_xmlhttpRequest=()=>{throw Error("unexpected network in regression")};');
     } else if (['/BetterBitrix.user.js', '/portable-runtime.js'].includes(url.pathname)) {
       const code = url.pathname === '/BetterBitrix.user.js' ? userscript : portable;
       const local = code.replace("const ORIGIN = 'https://b24.entgld.com';", `const ORIGIN = '${origin}';`)
