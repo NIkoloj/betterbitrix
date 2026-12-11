@@ -443,6 +443,81 @@
       .reduce((sum, channel, i) => sum + channel * [.2126, .7152, .0722][i], 0);
     const contrast = (a, b) => { a = luminance(a); b = luminance(b); return (Math.max(a,b)+.05)/(Math.min(a,b)+.05); };
     const foreground = id => getComputedStyle(themeElement(id)).color;
+
+    const makeSlider=path=>new Promise(resolve=>{
+      const frame=document.createElement('iframe');
+      frame.className='side-panel-iframe';frame.src=path;frame.addEventListener('load',()=>resolve(frame),{once:true});document.body.append(frame);
+    });
+    const [pollSlider,otherSlider,resultSlider]=await Promise.all([makeSlider('/bitrix/components/bitrix/voting.im.edit/slider.php?IFRAME=Y'),makeSlider('/other-slider'),makeSlider('/vote-result/testid?IFRAME=Y&IFRAME_TYPE=SIDE_SLIDER')]);
+    const sliderCss=(f,selector)=>f.contentWindow.getComputedStyle(f.contentDocument.querySelector(selector));
+    const resultCard=sliderCss(resultSlider,'.vote-result__wrapper');
+    const resultFill=sliderCss(resultSlider,'.--selected .vote-result__answer-fill');
+    const resultPercent=sliderCss(resultSlider,'.--selected .vote-result__answer-percent');
+    check(sliderCss(resultSlider,'body').backgroundColor==='rgb(14, 22, 33)' &&
+      resultCard.backgroundColor==='rgb(26, 40, 54)' && resultCard.borderRadius==='14px' &&
+      contrast(resultPercent.color,resultFill.backgroundColor)>=4.5 &&
+      resultSlider.contentDocument.querySelector('.--selected .vote-result__answer-fill').style.width==='100%' &&
+      resultSlider.contentDocument.querySelector('.vote-result__btn').getAttribute('href')==='/fixture-export',
+      'poll results slider uses the dark palette with native percentages and export intact');
+    const questionField=pollSlider.contentDocument.querySelector('#question');questionField.value='Test question';
+    check(sliderCss(pollSlider,'body').backgroundColor==='rgb(14, 22, 33)' &&
+      sliderCss(pollSlider,'.vote-creation-form__questions').backgroundColor==='rgb(26, 40, 54)' &&
+      sliderCss(pollSlider,'.vote-creation-form__questions').borderRadius==='14px' &&
+      sliderCss(pollSlider,'.vote-creation-form__questions').paddingBottom==='24px' &&
+      sliderCss(pollSlider,'.vote-creation-form__question').backgroundColor==='rgba(0, 0, 0, 0)' &&
+      sliderCss(pollSlider,'.vote-creation-form__settings').backgroundColor==='rgb(26, 40, 54)' &&
+      sliderCss(pollSlider,'.ui-slider-page').backgroundColor==='rgb(14, 22, 33)' &&
+      sliderCss(pollSlider,'.ui-toolbar-title-item').color==='rgb(242, 247, 252)' &&
+      sliderCss(pollSlider,'.ui-button-panel').backgroundColor==='rgb(26, 40, 54)' &&
+      sliderCss(pollSlider,'textarea').color==='rgb(242, 247, 252)' &&
+      sliderCss(otherSlider,'body').backgroundColor==='rgb(255, 255, 255)',
+      'a newly opened poll slider is dark but other same-origin sliders are untouched');
+    const switcher=pollSlider.contentDocument.querySelector('.ui-switcher');
+    const offLabel=sliderCss(pollSlider,'.ui-switcher-disabled');
+    check(contrast(offLabel.color,offLabel.backgroundColor)>=7 && offLabel.opacity==='1' &&
+      sliderCss(pollSlider,'.ui-switcher-enabled').display==='none', 'disabled-position poll toggle keeps a readable label on its own track');
+    switcher.classList.remove('ui-switcher-off');
+    const onLabel=sliderCss(pollSlider,'.ui-switcher-enabled');
+    check(contrast(onLabel.color,onLabel.backgroundColor)>=4.5 && sliderCss(pollSlider,'.ui-switcher-disabled').display==='none',
+      'poll toggle on keeps its native state and distinct contrast');
+    const pollFixture=document.createElement('section');
+    const pollCard=(self,voted)=>'<div class="bx-im-message-base__wrap'+(self?' --self':'')+'">'+
+      '<div class="bx-im-message-base__body --transparent" style="background:'+(self?'#ebffce':'white')+'">'+
+      '<div class="bx-im-chat__vote-container" style="background:white">'+
+      '<div class="bx-im-chat-title__text" style="color:#396510">Author</div>'+
+      '<form class="vote-display" style="background:#f6ffdc"><div class="vote-display-inner" style="background:white">'+
+      '<div class="vote__question-text" style="color:black">Test question</div><div class="vote__answers'+(voted?' --voted':'')+'">'+
+      [0,1].map(i=>'<div class="vote__answer'+(voted&&!i?' --selected':'')+'"><input class="vote__answer-select" type="radio" name="test-'+self+'" id="test-'+self+'-'+i+'">'+
+        '<div class="vote__progress-bar" style="background:#d8f4a5"><label class="vote__answer-text" style="color:black" for="test-'+self+'-'+i+'">Option '+i+'</label>'+
+        (voted?'<div class="vote__answer-percent" style="color:black;opacity:.6"><span>46</span>%</div><div class="vote__progress-bar-fill" style="--target-width:46%;width:var(--target-width);background:lime"></div>':'')+
+        '</div></div>').join('')+'</div><div class="vote-display-bottom-container" style="background:white">'+
+      '<button type="button" class="vote-display-btn '+(voted?'--show':'--disable')+'">Votes</button><span class="vote__notice-text">Public poll</span></div></div></form></div></div></div>';
+    pollFixture.innerHTML=pollCard(false,false)+pollCard(true,true)+'<form class="vote-display" style="background:white"></form>';
+    document.body.append(pollFixture);
+    const pollCss=(i,selector)=>getComputedStyle(pollFixture.children[i].querySelector(selector));
+    check(pollCss(0,'.bx-im-message-base__body').backgroundColor==='rgb(37, 54, 71)' &&
+      pollCss(1,'.bx-im-message-base__body').backgroundColor==='rgb(43, 82, 120)' &&
+      ['.bx-im-chat__vote-container','.vote-display','.vote-display-inner','.vote-display-bottom-container'].every(sel=>
+        [0,1].every(i=>pollCss(i,sel).backgroundColor==='rgba(0, 0, 0, 0)')) &&
+      getComputedStyle(pollFixture.lastElementChild).backgroundColor==='rgb(255, 255, 255)',
+      'native poll cards use the correct incoming/outgoing dark surfaces without styling other polls');
+    check([0,1].every(i=>contrast(pollCss(i,'.vote__question-text').color,pollCss(i,'.bx-im-message-base__body').backgroundColor)>=4.5 &&
+      contrast(pollCss(i,'.vote__notice-text').color,pollCss(i,'.bx-im-message-base__body').backgroundColor)>=4.5) &&
+      contrast(pollCss(1,'.vote__answer-percent').color,pollCss(1,'.vote__answer.--selected .vote__progress-bar-fill').backgroundColor)>=4.5 &&
+      contrast(pollCss(1,'.vote__answer-text').color,pollCss(1,'.vote__answer:not(.--selected) .vote__progress-bar-fill').backgroundColor)>=4.5 &&
+      pollCss(1,'.vote__answer.--selected .vote__progress-bar').boxShadow!=='none' &&
+      pollCss(1,'.vote__progress-bar-fill').getPropertyValue('--target-width').trim()==='46%',
+      'poll results remain readable and retain their selected state and native progress');
+    const pollLabelMark = sel => getComputedStyle(pollFixture.querySelector(sel),'::before').content;
+    check(pollLabelMark('.vote__answer.--selected .vote__answer-text').includes('✓') &&
+      pollLabelMark('.vote__answer:not(.--selected) .vote__answer-text')==='none', 'only a voted selected option displays the checkmark');
+    const nativePollChoice=pollFixture.querySelector('.vote__answer-select');
+    pollFixture.querySelector('.vote__answer-text').click();
+    let nativePollButtonClicks=0;
+    const nativePollButton=pollFixture.querySelector('.vote-display-btn.--show');
+    nativePollButton.addEventListener('click',()=>nativePollButtonClicks++);
+    nativePollButton.click();
+    check(nativePollChoice.checked && nativePollButtonClicks===1, 'poll radio label and results button retain native behavior');
     const compactBadgeWrap = compactBadge.closest('.bx-im-list-recent-item__counters_wrap');
     const badgeColors = () => {
       const css = getComputedStyle(compactBadge);
@@ -712,6 +787,14 @@
       getComputedStyle(reactionIcons[1],'::after').content===reactionGlyphs[1] &&
       getComputedStyle(sent).opacity==='0.45' && getComputedStyle(sent).filter==='none',
       'light theme keeps the new reaction icons but restores the native popup and status appearance');
+    check(pollCss(0,'.bx-im-message-base__body').backgroundColor==='rgb(255, 255, 255)' &&
+      pollCss(0,'.vote__question-text').color==='rgb(0, 0, 0)' &&
+      pollCss(1,'.vote__progress-bar-fill').backgroundColor==='rgb(0, 255, 0)', 'poll light styling is restored when dark mode is off');
+    check(sliderCss(pollSlider,'body').backgroundColor==='rgb(255, 255, 255)' && questionField.value==='Test question' &&
+      pollSlider.contentDocument.querySelector('button[type=submit]').disabled, 'poll slider restores light and keeps the current draft and disabled submit');
+    check(sliderCss(resultSlider,'.vote-result__wrapper').backgroundColor==='rgb(255, 255, 255)', 'poll results slider returns to light theme');
+    pollSlider.remove();otherSlider.remove();resultSlider.remove();
+    pollFixture.remove();
     reactionFixture.remove();
     statusFixture.remove();
     reactionBadge.remove();

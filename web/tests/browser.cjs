@@ -73,6 +73,10 @@ async function main() {
     const origin = 'http://' + request.headers.host;
     if (url.pathname === '/chat') {
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(html);
+    } else if (url.pathname === '/vote-result/testid') {
+      response.writeHead(200, { 'Content-Type':'text/html; charset=utf-8' }).end(await fs.readFile(path.join(__dirname,'poll-result.fixture.html')));
+    } else if (['/bitrix/components/bitrix/voting.im.edit/slider.php','/other-slider'].includes(url.pathname)) {
+      response.writeHead(200, { 'Content-Type':'text/html; charset=utf-8' }).end(await fs.readFile(path.join(__dirname,'poll-slider.fixture.html')));
     } else if (['/BetterBitrix.user.js', '/portable-runtime.js'].includes(url.pathname)) {
       const code = url.pathname === '/BetterBitrix.user.js' ? userscript : portable;
       const local = code.replace("const ORIGIN = 'https://b24.entgld.com';", `const ORIGIN = '${origin}';`)

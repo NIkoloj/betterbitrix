@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterBitrix
 // @namespace    local.bitrix-eight-hours
-// @version      2.4.23
+// @version      2.4.24
 // @description  Рабочий таймер, созвоны и визуальный редактор сообщений Bitrix.
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @supportURL   https://github.com/NIkoloj/betterbitrix/issues
@@ -893,6 +893,103 @@
   const chatThemeAttr='data-betterbitrix-chat-theme';
   const chatThemeStore='chatTheme';
   let darkChatEnabled=read(chatThemeStore)==='dark';
+
+  // Poll creation lives in its own same-origin side-panel document.
+  const pollEditorPath='/bitrix/components/bitrix/voting.im.edit/slider.php';
+  const pollEditorStyleId='b24-poll-editor-dark-style';
+  const pollEditorCss=`
+      :root{color-scheme:dark;--bb-poll-bg:#0e1621;--bb-poll-card:#1a2836;--bb-poll-field:#24374a;--bb-poll-text:#f2f7fc;--bb-poll-muted:#bdcfdf;--bb-poll-border:#526a81;--bb-poll-link:#88cbff;}
+      html:has(> body.vote-creation-form-sidepanel),
+      body.vote-creation-form-sidepanel, .vote-creation-form-sidepanel :is(.ui-slider-page,.ui-side-panel-content,.ui-side-panel-header,.ui-side-panel-toolbar,.ui-toolbar,.ui-page-slider-workarea,.ui-side-panel-wrap-workarea,.vote-creation-form) {
+        background-color:var(--bb-poll-bg)!important;background-image:none!important;color:var(--bb-poll-text)!important;
+      }
+      .vote-creation-form-sidepanel :is(.ui-toolbar-title-item,.vote-creation-form__question_label,.vote-creation-form__question_answer-options,.vote-creation-form__question_multiple-answers,.vote-creation-form__settings_title,.vote-creation-form__settings_setting) {
+        color:var(--bb-poll-text)!important;-webkit-text-fill-color:currentColor!important;
+      }
+      .vote-creation-form-sidepanel :is(.vote-creation-form__questions,.vote-creation-form__settings,.ui-button-panel-wrapper,.ui-button-panel) {
+        background-color:var(--bb-poll-card)!important;background-image:none!important;border-color:var(--bb-poll-border)!important;
+      }
+      .vote-creation-form-sidepanel .vote-creation-form__question {background-color:transparent!important;background-image:none!important;}
+      .vote-creation-form-sidepanel .vote-creation-form .ui-ctl-element {
+        background-color:var(--bb-poll-field)!important;background-image:none!important;color:var(--bb-poll-text)!important;
+        border-color:var(--bb-poll-border)!important;caret-color:var(--bb-poll-link);
+      }
+      .vote-creation-form-sidepanel .ui-ctl-element::placeholder {color:var(--bb-poll-muted)!important;opacity:1;}
+      .vote-creation-form-sidepanel .ui-ctl-element:focus {border-color:var(--bb-poll-link)!important;}
+      .vote-creation-form-sidepanel .ui-btn:focus-visible {outline:2px solid var(--bb-poll-link)!important;outline-offset:2px;}
+      .vote-creation-form-sidepanel :is(.vote-creation-form__question_add-answer,.vote-creation-form__question_plus,.vote-creation-form__answer_dnd-icon,.vote-creation-form__answer_delete) {
+        color:var(--bb-poll-link)!important;--ui-icon-set__icon-color:var(--bb-poll-link);
+      }
+      .vote-creation-form-sidepanel :is(.vote-creation-form__question_plus,.vote-creation-form__answer_delete)::before,
+      .vote-creation-form-sidepanel :is(.vote-creation-form__question_plus,.vote-creation-form__answer_delete)::after {background-color:currentColor;}
+      .vote-creation-form-sidepanel .ui-switcher {background-color:#32628b!important;}
+      .vote-creation-form-sidepanel .ui-switcher.ui-switcher-off {background-color:#40566d!important;}
+      .vote-creation-form-sidepanel .ui-switcher-cursor {background-color:var(--bb-poll-text)!important;}
+      .vote-creation-form-sidepanel :is(.ui-switcher-enabled,.ui-switcher-disabled) {-webkit-text-fill-color:currentColor!important;}
+      .vote-creation-form-sidepanel .ui-switcher .ui-switcher-enabled {background-color:#32628b!important;background-image:none!important;color:#fff!important;}
+      .vote-creation-form-sidepanel .ui-switcher .ui-switcher-disabled {background-color:#40566d!important;background-image:none!important;color:#fff!important;}
+      .vote-creation-form-sidepanel .ui-switcher.ui-switcher-off .ui-switcher-disabled {opacity:1!important;}
+      .vote-creation-form-sidepanel .ui-button-panel .ui-btn {
+        --ui-btn-color:var(--bb-poll-text);--ui-btn-background:var(--bb-poll-field);--ui-btn-border-color:var(--bb-poll-border);
+        background-color:var(--bb-poll-field)!important;color:var(--bb-poll-text)!important;border-color:var(--bb-poll-border)!important;
+      }
+      .vote-creation-form-sidepanel .ui-button-panel .ui-btn-success:not(:disabled,.ui-btn-disabled,[aria-disabled=true]) {background-color:#32628b!important;border-color:#6597bf!important;}
+      .vote-creation-form-sidepanel .ui-button-panel .ui-btn:is(:disabled,.ui-btn-disabled,[aria-disabled=true]) {color:var(--bb-poll-muted)!important;opacity:.75;}
+`;
+  const pollResultCss=`
+    :root:has(.vote-result__wrapper){
+      color-scheme:dark;--bb-result-bg:#0e1621;--bb-result-panel:#1a2836;--bb-result-track:#253647;
+      --bb-result-fill:#365775;--bb-result-selected:#426b90;--bb-result-text:#f2f7fc;
+      --bb-result-muted:#bdcfdf;--bb-result-link:#88cbff;--bb-result-border:#41586d;
+    }
+    :root:has(.vote-result__wrapper),body:has(.vote-result__wrapper),
+    body:has(.vote-result__wrapper) :is(.ui-slider-page,.ui-side-panel-content,.ui-side-panel-header,.ui-side-panel-toolbar,.ui-toolbar,.ui-page-slider-workarea,.ui-side-panel-wrap-workarea){
+      background-color:var(--bb-result-bg)!important;background-image:none!important;color:var(--bb-result-text)!important;
+    }
+    body:has(.vote-result__wrapper) .ui-toolbar-title-item,.vote-result__wrapper :is(.vote-result__title,.vote-result__answer-text,.vote-result__answer-percent,.vote-result__answer-percent span){
+      color:var(--bb-result-text)!important;-webkit-text-fill-color:currentColor!important;opacity:1!important;
+    }
+    .vote-result__wrapper,body:has(.vote-result__wrapper) :is(.ui-button-panel-wrapper,.ui-button-panel){
+      background-color:var(--bb-result-panel)!important;background-image:none!important;border-color:var(--bb-result-border)!important;color:var(--bb-result-text)!important;
+    }
+    .vote-result__wrapper :is(.vote-result__info,.vote-result__info span,.vote-result__summary,.vote-result__users){
+      color:var(--bb-result-muted)!important;-webkit-text-fill-color:currentColor!important;
+    }
+    .vote-result__wrapper .vote-result__answer-inner {background-color:var(--bb-result-track)!important;background-image:none!important;}
+    .vote-result__wrapper .vote-result__answer-fill {background-color:var(--bb-result-fill)!important;background-image:none!important;}
+    .vote-result__wrapper .vote-result__answer-inner.--selected .vote-result__answer-fill {background-color:var(--bb-result-selected)!important;}
+    .vote-result__wrapper .vote-result__users-more {color:var(--bb-result-link)!important;border-color:currentColor!important;-webkit-text-fill-color:currentColor!important;}
+    .vote-result__wrapper .vote-result__avatar {border-color:var(--bb-result-panel)!important;}
+    body:has(.vote-result__wrapper) .vote-result__btn {
+      --ui-btn-background:#32628b;--ui-btn-color:var(--bb-result-text);
+      background-color:#32628b!important;border-color:#6597bf!important;color:var(--bb-result-text)!important;
+    }
+    body:has(.vote-result__wrapper) .vote-result__btn .ui-btn-text {color:var(--bb-result-text)!important;}
+    body:has(.vote-result__wrapper) .vote-result__btn:is(:hover,:focus-visible) {background-color:#3a6a94!important;}
+`;
+  const pollResultPath=/^\/vote-result\/[a-z0-9_-]+\/?$/i;
+  function themePollFrame(frame) {
+    if (!(frame instanceof HTMLIFrameElement) || !frame.matches('.side-panel-iframe[src]')) return;
+    try {
+      const target=new URL(frame.src,location.href);
+      if(target.origin!==location.origin) return;
+      const result=pollResultPath.test(target.pathname);
+      if(!result && target.pathname!==pollEditorPath) return;
+      const doc=frame.contentDocument;
+      if(!doc?.documentElement) return;
+      const loaded=new URL(doc.URL);
+      if(loaded.origin!==location.origin || loaded.pathname.replace(/\/$/,'')!==target.pathname.replace(/\/$/,'')) return;
+      let style=doc.getElementById(pollEditorStyleId);
+      if(!darkChatEnabled){style?.remove();return;}
+      if(!style){
+        style=doc.createElement('style');style.id=pollEditorStyleId;style.textContent=result ? pollResultCss : pollEditorCss;
+        (doc.head || doc.documentElement).append(style);
+      }
+    } catch { /* An inaccessible or navigating frame is not themed. */ }
+  }
+  document.addEventListener('load',event=>{
+    if(darkChatEnabled) themePollFrame(event.target);
+  },true);
   function applyChatTheme() {
     const root=document.documentElement;
     if(!root) return;
@@ -1000,6 +1097,55 @@
           box-shadow:inset 0 0 0 1px var(--bb-chat-error-text)!important;
         }
         [data-betterbitrix-chat-theme="dark"] .bx-im-message-base__body::before { background-image:none!important; }
+
+        /* Native chat poll cards have their own light surfaces, including transparent message wrappers. */
+        [data-betterbitrix-chat-theme="dark"] .bx-im-message-base__body:has(> .bx-im-chat__vote-container) {
+          --bb-vote-surface:var(--bb-chat-in);--bb-vote-edge:var(--bb-chat-in-line);--bb-vote-track:#1b2d3e;
+          background-color:var(--bb-vote-surface)!important;background-image:none!important;
+          box-shadow:inset 0 0 0 1px var(--bb-vote-edge)!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-message-base__wrap.--self .bx-im-message-base__body:has(> .bx-im-chat__vote-container) {
+          --bb-vote-surface:var(--bb-chat-out);--bb-vote-edge:var(--bb-chat-out-line);--bb-vote-track:#223e5a;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-message-base__body:has(> .bx-im-chat__vote-container) :is(.bx-im-chat__vote-container,.vote-display,.vote-display-inner,.vote-display-bottom-container,.vote__question,.vote__answers,.vote__answer) {
+          background-color:transparent!important;background-image:none!important;color:var(--bb-chat-text)!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-chat__vote-container :is(.vote__question-text,.vote__answer-text,.vote__answer-percent,.vote__answer-percent span) {
+          color:var(--bb-chat-text)!important;-webkit-text-fill-color:currentColor!important;opacity:1!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-chat__vote-container .bx-im-chat-title__text {
+          color:var(--bb-chat-link)!important;-webkit-text-fill-color:currentColor!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-chat__vote-container .bx-im-chat-title__vote-icon { filter:grayscale(1) brightness(1.15); }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-chat__vote-container .vote__progress-bar {
+          background-color:var(--bb-vote-track,var(--bb-chat-raised))!important;background-image:none!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-chat__vote-container .vote__progress-bar-fill {
+          background-color:#365775!important;background-image:none!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-chat__vote-container .vote__answer.--selected .vote__progress-bar-fill {
+          background-color:#426b90!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-chat__vote-container .vote__answer-select { accent-color:var(--bb-chat-link); }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-chat__vote-container .vote-display-btn {
+          color:var(--bb-chat-link)!important;-webkit-text-fill-color:currentColor!important;
+          background-color:transparent!important;background-image:none!important;border-color:var(--bb-chat-border)!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-chat__vote-container .vote-display-btn:not(.--disable,:disabled):is(:hover,:focus-visible) {
+          background-color:var(--bb-chat-bg)!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-chat__vote-container :is(.vote__notice-text,.vote-display-btn.--disable,.vote-display-btn:disabled) {
+          color:var(--bb-chat-muted)!important;-webkit-text-fill-color:currentColor!important;opacity:1!important;
+        }
+
+        [data-betterbitrix-chat-theme="dark"] .bx-im-chat__vote-container .vote__answers.--voted .vote__answer.--selected .vote__progress-bar {
+          background-color:#27435c!important;box-shadow:inset 0 0 0 2px var(--bb-chat-link)!important;
+        }
+        [data-betterbitrix-chat-theme="dark"] .bx-im-chat__vote-container .vote__answers.--voted .vote__answer.--selected .vote__answer-text::before {
+          content:"✓" / "";display:inline-grid;place-items:center;vertical-align:middle;
+          width:1.2em;height:1.2em;margin-inline-end:.5em;border-radius:50%;
+          color:#0e1621!important;background-color:var(--bb-chat-link);font-weight:700;line-height:1;
+        }
         /* Bitrix assigns its own foreground to message wrappers, not just the bubble itself. */
         [data-betterbitrix-chat-theme="dark"] :is(.bx-im-message-default__container,.bx-im-message-default__content,.bx-im-message-default__text,.bx-im-message-base__text) {
           --im-message-default__font-color:var(--bb-chat-text);
@@ -1296,6 +1442,7 @@
     }
     if(darkChatEnabled) root.setAttribute(chatThemeAttr,'dark');
     else root.removeAttribute(chatThemeAttr);
+    document.querySelectorAll('iframe.side-panel-iframe[src*="voting.im.edit/slider.php"],iframe.side-panel-iframe[src*="/vote-result/"]').forEach(themePollFrame);
     if(ui?.chatThemeToggle) {
       const label=darkChatEnabled ? 'Вернуть штатную тему чата' : 'Включить тёмную тему чата';
       ui.chatThemeToggle.getRootNode().host.toggleAttribute('data-betterbitrix-dark-panel',darkChatEnabled);
