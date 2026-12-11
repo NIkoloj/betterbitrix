@@ -19,6 +19,7 @@ public sealed class TrayController : Forms.NativeWindow, IDisposable
     private sealed class Entry { public Icon? Icon;public string Key="";public bool Added; }
     private readonly Entry[] entries = Enumerable.Range(0,5).Select(_=>new Entry()).ToArray();
     private readonly App app;
+    private readonly ChatUnreadTracker chat = new();
     private Forms.ContextMenuStrip? menu;
     private bool disposed;
     public int RegisteredIconCount => entries.Count(entry=>entry.Added);
@@ -37,22 +38,34 @@ public sealed class TrayController : Forms.NativeWindow, IDisposable
     {
         if(disposed) return;
         var state=app.Bridge.State;var online=app.Bridge.Online;var busy=app.Bridge.Busy;var light=LightTheme();
+        var notify=chat.Step(app.Bridge.ChatUnread,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),app.Settings.ChatNotifications,app.Settings.DoNotDisturb);
         foreach(var action in Enum.GetValues<TrayAction>())
         {
             var index=(int)action;var entry=entries[index];
             var visible=action==TrayAction.Timer || app.Settings.TrayButtons;
             if(!visible) {Remove(index);continue;}
+            var unread=action==TrayAction.Timer && chat.Count>0;
             var tip=Tooltip(action,state,online,busy);
+            if (unread) tip=$"Непрочитанные: {chat.Count}\n{tip}";
             var clock=state?.Timer?.Clock ?? "00:00:00";
-            var key=$"{light}:{online}:{busy}:{state?.Timer?.Status}:{clock[..clock.LastIndexOf(':')]}:{state?.DayDone}:{state?.Pending}:{state?.MeetingsStatus}:{state?.Meetings.Count}:{state?.MeetingsCurrent}";
+            var key=$"{light}:{online}:{busy}:{state?.Timer?.Status}:{clock[..clock.LastIndexOf(':')]}:{state?.DayDone}:{state?.Pending}:{state?.MeetingsStatus}:{state?.Meetings.Count}:{state?.MeetingsCurrent}:{unread}";
             if(entry.Icon is null || entry.Key!=key)
             {
-                var icon=TrayArtwork.Create(action,state,online,busy,light);
+                var icon=TrayArtwork.Create(action,state,online,busy,light,unread);
                 var previous=entry.Icon;entry.Icon=icon;entry.Key=key;
                 Apply(index,tip);previous?.Dispose();
             }
             else Apply(index,tip);
         }
+        if(notify) SetChatBalloon("Новое сообщение в Bitrix24");
+    }
+    private void SetChatBalloon(string message)
+    {
+        if(!entries[(int)TrayAction.Timer].Added) return;
+        var data=Data((int)TrayAction.Timer);
+        data.Flags |= 0x10; // NIF_INFO; leaving Info empty dismisses our active balloon.
+        data.Info=message;data.InfoTitle="BetterBitrix";data.InfoFlags=0x81; // Info + respect Windows quiet time.
+        ShellNotifyIcon(1,ref data);
     }
     public static string Tooltip(TrayAction action, PortalState? state, bool online, bool busy) => action switch
     {
@@ -90,6 +103,7 @@ public sealed class TrayController : Forms.NativeWindow, IDisposable
             {
                 if(notification is 0x400 or 0x401) app.Dispatcher.InvokeAsync(()=>Activate((TrayAction)id));
                 if(notification==0x7b) ShowMenu();
+                if(id==(int)TrayAction.Timer && notification==0x405) app.Dispatcher.InvokeAsync(Links.OpenPortal);
             }
         }
         base.WndProc(ref message);
@@ -112,6 +126,13 @@ public sealed class TrayController : Forms.NativeWindow, IDisposable
         menu.Items.Add("Созвоны сегодня",null,(_,_)=>app.ShowMeetings());
         menu.Items.Add("Дейлик",null,(_,_)=>app.OpenDaily());
         menu.Items.Add("Настройки",null,(_,_)=>app.ShowSettings());
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        var alerts=new Forms.ToolStripMenuItem("Уведомления о сообщениях") { Checked=app.Settings.ChatNotifications };
+        alerts.Click+=(_,_)=>{app.Settings.ChatNotifications=!app.Settings.ChatNotifications;if(!app.Settings.ChatNotifications) SetChatBalloon("");app.UpdateTrayButtons();};
+        menu.Items.Add(alerts);
+        var silent=new Forms.ToolStripMenuItem("Не беспокоить") { Checked=app.Settings.DoNotDisturb };
+        silent.Click+=(_,_)=>{app.Settings.DoNotDisturb=!app.Settings.DoNotDisturb;if(app.Settings.DoNotDisturb) SetChatBalloon("");app.UpdateTrayButtons();};
+        menu.Items.Add(silent);
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Выход",null,(_,_)=>app.Shutdown());
         SetForegroundWindow(Handle);menu.Show(Forms.Cursor.Position);

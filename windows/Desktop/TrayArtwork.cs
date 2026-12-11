@@ -16,7 +16,7 @@ public static class TrayArtwork
         "01110/10000/10000/11110/10001/10001/01110", "11111/00001/00010/00100/01000/01000/01000",
         "01110/10001/10001/01110/10001/10001/01110", "01110/10001/10001/01111/00001/00001/01110"
     ];
-    public static Bitmap Render(TrayAction action, PortalState? state, bool online, bool busy, bool light)
+    public static Bitmap Render(TrayAction action, PortalState? state, bool online, bool busy, bool light, bool unread = false)
     {
         var bitmap = new Bitmap(32, 32, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using var drawing = Graphics.FromImage(bitmap);
@@ -32,6 +32,13 @@ public static class TrayArtwork
             Number(drawing, ink, hours, 1, 0);Number(drawing, ink, parts.ElementAtOrDefault(1) ?? "00", 1, 8);
             using var indicator = new SolidBrush(!online ? Color.Gray : busy || state?.Pending == true ? Color.FromArgb(231,160,40) : state?.DayDone == true ? Color.FromArgb(42,160,90) : state?.Timer?.Status == "paused" ? Color.FromArgb(231,160,40) : Color.FromArgb(13,131,221));
             drawing.FillRectangle(indicator, 14, 1, 1, 14);
+            if (online && unread)
+            {
+                drawing.SmoothingMode = SmoothingMode.AntiAlias;
+                using var ring = new SolidBrush(light ? Color.White : Color.FromArgb(22,39,48));
+                using var dot = new SolidBrush(light ? Color.FromArgb(176,21,66) : Color.FromArgb(255,111,135));
+                drawing.FillEllipse(ring,11.3f,0,4.7f,4.7f);drawing.FillEllipse(dot,12,0.7f,3.3f,3.3f);
+            }
             return bitmap;
         }
         drawing.SmoothingMode = SmoothingMode.AntiAlias;
@@ -70,9 +77,9 @@ public static class TrayArtwork
             left+=6;
         }
     }
-    public static Icon Create(TrayAction action, PortalState? state, bool online, bool busy, bool light)
+    public static Icon Create(TrayAction action, PortalState? state, bool online, bool busy, bool light, bool unread = false)
     {
-        using var bitmap=Render(action,state,online,busy,light);
+        using var bitmap=Render(action,state,online,busy,light,unread);
         var handle=bitmap.GetHicon();
         try { using var borrowed=Icon.FromHandle(handle);return (Icon)borrowed.Clone(); }
         finally { DestroyIcon(handle); }

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterBitrix Portable — мост
 // @namespace    local.betterbitrix-portable
-// @version      0.3.5
+// @version      0.3.6
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @updateURL    https://nikoloj.github.io/betterbitrix/windows/companion/BetterBitrixPortable.meta.js
 // @downloadURL  https://nikoloj.github.io/betterbitrix/windows/companion/BetterBitrixPortable.user.js
@@ -892,6 +892,77 @@ const window=unsafeWindow, XMLHttpRequest=window.XMLHttpRequest, navigator=windo
   Object.defineProperty(window,'__betterBitrixDesktop',{value:Object.freeze({execute:desktopExecute}),configurable:false});
 })();
 
+// Read the live messenger model without starting it or looking at message bodies.
+function readPortableChatModel(page, uid) {
+  function read(frame) {
+    try {
+      if (frame.location.origin !== page.location.origin) return null;
+      const core = frame.BX?.Messenger?.v2?.Application?.Core;
+      if (Number(core?.getUserId()) !== uid || core.isOnline?.() === false) return null;
+      const store = core.getStore();
+      const getters = store?.getters;
+      const recent = getters?.['recent/getRecentCollection'];
+      const chatFor = getters?.['chats/get'];
+      const messageFor = getters?.['messages/getById'];
+      if (!Array.isArray(recent) || !recent.length || typeof chatFor !== 'function' || typeof messageFor !== 'function') return null;
+      const items = new Map();
+      for (const item of recent) {
+        const dialogId = item?.dialogId;
+        if (typeof dialogId !== 'string' || !dialogId || items.has(dialogId)) continue;
+        const chat = chatFor(dialogId, true);
+        const chatId = Number(chat?.chatId);
+        if (!Number.isSafeInteger(chatId) || chatId <= 0 || !Array.isArray(chat.muteList) ||
+            !chat.muteList.every(id => Number.isSafeInteger(Number(id)) && Number(id) > 0) ||
+            !Number.isSafeInteger(chat.counter) || chat.counter < 0) continue;
+        const id = Number(item.messageId);
+        const message = Number.isSafeInteger(id) && id > 0 ? messageFor(id) : null;
+        const date = Number(new Date(message?.date));
+        const author = Number(message?.authorId);
+        const incoming = Number(message?.id) === id && Number(message?.chatId) === chatId &&
+            Number.isSafeInteger(author) && author > 0 && author !== uid && Number.isFinite(date) && message.isDeleted !== true;
+        items.set(dialogId, { id: Number.isSafeInteger(id) && id > 0 ? id : 0, date, incoming,
+          muted: chat.muteList.some(id => Number(id) === uid), count: chat.counter });
+      }
+      return items.size ? { store, items } : null;
+    } catch { return null; }
+  }
+  const main = read(page);
+  if (main) return main;
+  for (const frame of Array.from(page.document?.querySelectorAll('iframe.side-panel-iframe') || []).slice(0, 12)) {
+    const nested = read(frame.contentWindow);
+    if (nested) return nested;
+  }
+  return null;
+}
+
+function createPortableUnreadTracker(source) {
+  let previous = null, store = null, baseline = 0, change = 0, changedAt = 0;
+  return (snapshot, focused, at) => {
+    if (!snapshot) { previous = null; store = null; return null; }
+    let count = 0, noticed = false;
+    if (store !== snapshot.store) previous = null;
+    if (!previous) baseline = at;
+    for (const [dialog, row] of snapshot.items) {
+      if (row.muted) continue;
+      count = Math.min(1000000, count + row.count);
+      if (!previous || focused || row.count < 1 || !row.incoming || row.date > at + 15000 || row.date < at - 15000) continue;
+      const old = previous.get(dialog);
+      if (old ? !old.muted && row.id > old.id && row.date >= baseline - 3000 : row.date > baseline) noticed = true;
+    }
+    previous = snapshot.items;store = snapshot.store;
+    if (noticed) { change++;changedAt = at; }
+    return { source, count, change, changedAt, observedAt: at };
+  };
+}
+
+function validPortableChatSignal(signal, at) {
+  return signal && typeof signal.source === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(signal.source) &&
+    Number.isSafeInteger(signal.count) && signal.count >= 0 && signal.count <= 1000000 &&
+    Number.isSafeInteger(signal.change) && signal.change >= 0 &&
+    Number.isSafeInteger(signal.changedAt) && signal.changedAt >= 0 && signal.changedAt <= signal.observedAt &&
+    Number.isSafeInteger(signal.observedAt) && signal.observedAt <= at + 3000 && signal.observedAt >= at - 12000;
+}
+
 // Kept in the userscript scope: pairing credentials are never put into page storage.
 (() => {
   'use strict';
@@ -902,7 +973,72 @@ const window=unsafeWindow, XMLHttpRequest=window.XMLHttpRequest, navigator=windo
   let stopped = false, leading = false, polling = false, executing = false, lastCalendar = 0;
   let pendingResults = [];
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-  unsafeWindow.addEventListener('pagehide', () => { stopped = true; });
+
+  let chatSignal = null, chatUid = null, chatChannel = null, observing = false, holdsTransport = false;
+  function channel() {
+    if (chatChannel || typeof unsafeWindow.BroadcastChannel !== 'function') return;
+    chatChannel = new unsafeWindow.BroadcastChannel('betterbitrix-portable-chat-v1');
+    chatChannel.onmessage = ({ data }) => {
+      const pair = GM_getValue('portablePair', null);
+      if (!pair?.uid || data?.uid !== pair.uid || !validPortableChatSignal(data?.signal, Date.now())) return;
+      if (chatUid === pair.uid && chatSignal && data.signal.observedAt < chatSignal.observedAt) return;
+      const { source, count, change, changedAt, observedAt } = data.signal;
+      acceptChat(pair.uid, { source, count, change, changedAt, observedAt });
+    };
+  }
+  function acceptChat(uid, signal) {
+    const urgent = uid !== chatUid || signal.source !== chatSignal?.source || signal.change > chatSignal.change;
+    chatUid = uid; chatSignal = signal;
+    if (urgent && holdsTransport) void tick();
+  }
+  const readChat = uid => typeof readPortableChatModel === 'function' ? readPortableChatModel(unsafeWindow, uid) : null;
+  async function observeChat() {
+    if (observing || stopped || typeof readPortableChatModel !== 'function') return;
+    observing = true;
+    try {
+      while (!stopped) {
+        try {
+          const pair = GM_getValue('portablePair', null);
+          if (pair?.uid && readChat(pair.uid)) {
+            await navigator.locks.request('betterbitrix-portable-chat-v1', { mode: 'exclusive', ifAvailable: true }, async lock => {
+              if (!lock) return;
+              const update = createPortableUnreadTracker(crypto.randomUUID());
+              let alive = true, subscription = null, store = null, scheduled = false;
+              const sample = () => {
+                const snapshot = readChat(pair.uid);
+                if (!snapshot) return false;
+                const signal = update(snapshot, unsafeWindow.document?.hasFocus() === true, Date.now());
+                acceptChat(pair.uid, signal);
+                chatChannel?.postMessage({ uid: pair.uid, signal });
+                if (store !== snapshot.store) {
+                  subscription?.();store = snapshot.store;
+                  subscription = store.subscribe?.(mutation => {
+                    if (scheduled || !/^(?:chats|recent|messages)\//.test(mutation.type || '')) return;
+                    scheduled = true;
+                    // Let the messenger commit its message, chat counter and recent item together.
+                    setTimeout(() => {
+                      scheduled = false;
+                      if (alive && !stopped && GM_getValue('portablePair', null)?.uid === pair.uid) sample();
+                    }, 180);
+                  });
+                }
+                return true;
+              };
+              try {
+                while (!stopped && GM_getValue('portablePair', null)?.uid === pair.uid && sample()) await sleep(2000);
+              } finally { alive = false;subscription?.(); }
+            });
+          }
+        } catch { /* Missing model or its state changed; never infer a chat's mute status. */ }
+        if (!stopped) await sleep(2000);
+      }
+    } finally { observing = false; }
+  }
+  unsafeWindow.addEventListener('pagehide', () => {
+    stopped = true;chatSignal = null;chatUid = null;chatChannel?.close();chatChannel = null;
+  });
+  channel();
+  void observeChat();
   function request(port, path, body, token = '') {
     if (!Number.isInteger(port) || port < 1024 || port > 65535) return Promise.reject(Error('Некорректный порт.'));
     return new Promise((resolve, reject) => GM_xmlhttpRequest({
@@ -967,7 +1103,7 @@ const window=unsafeWindow, XMLHttpRequest=window.XMLHttpRequest, navigator=windo
       const state = await api.execute('state');
       if (!state.uid || state.uid !== linked.uid) return;
       const sentResults = pendingResults.slice(0, 8);
-      const response = await request(linked.port, '/exchange', { clientId, state, results: sentResults }, linked.token);
+      const response = await request(linked.port, '/exchange', { clientId, state, results: sentResults, ...(chatUid === linked.uid && chatSignal && validPortableChatSignal(chatSignal, Date.now()) ? { chat: chatSignal } : {}) }, linked.token);
       pendingResults.splice(0, sentResults.length);
       if (response.command) void execute(response.command, state.uid);
       if (!executing && (Date.now() - lastCalendar > 300000 || state.meetingsStatus === 'idle') && state.meetingsStatus !== 'loading') {
@@ -985,10 +1121,13 @@ const window=unsafeWindow, XMLHttpRequest=window.XMLHttpRequest, navigator=windo
       while (!stopped) {
         await navigator.locks.request('betterbitrix-portable-transport-v1', { mode: 'exclusive', ifAvailable: true }, async lock => {
           if (!lock) return;
-          while (!stopped) {
-            await tick();
-            if (!stopped) await sleep(2000);
-          }
+          holdsTransport = true;
+          try {
+            while (!stopped) {
+              await tick();
+              if (!stopped) await sleep(2000);
+            }
+          } finally { holdsTransport = false; }
         });
         if (!stopped) await sleep(2000);
       }
@@ -998,6 +1137,8 @@ const window=unsafeWindow, XMLHttpRequest=window.XMLHttpRequest, navigator=windo
     // BFCache restores this script instance without running document-start again.
     if (!event.persisted || !stopped) return;
     stopped = false;
+    channel();
+    void observeChat();
     void lead();
   });
   void lead();
