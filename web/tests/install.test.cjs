@@ -64,3 +64,15 @@ test('the landing shows a direct install route while detailed guides live off-pa
   assert.match(read('setup.html'), /href="docs\/user-guide\/assets\/betterbitrix\.ico" download/);
   assert.match(read('windows/portable.html'), /href="companion\/BetterBitrixPortable\.user\.js"/);
 });
+
+test('setup screenshots load from the repository without exposing the work address', () => {
+  const page = read('index.html');
+  const names = [...page.matchAll(/src="(docs\/install-shots\/[^\"]+\.png)"/g)].map(match => match[1]);
+  assert.equal(names.length, 4);
+  assert.equal(new Set(names).size, 4);
+  for (const name of names) assert.ok(fs.statSync(path.join(root, name)).size > 1000, name);
+  assert.match(page, /data-disclose="#visual-scripts"/);
+  assert.match(page, /<dialog class="zoom-shot"/);
+  assert.match(page, /<script defer src="docs\/landing\.js"/);
+  assert.doesNotMatch(page + read('docs/landing.js'), /entgld\.com|data:image\/png/);
+});

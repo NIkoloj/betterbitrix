@@ -66,7 +66,7 @@
           <div class="card-top"><span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-switch"/></svg></span><span class="step" aria-label="Шаг 2">02</span></div>
           <h3>Разрешение скриптов</h3>
           <p>В Tampermonkey включите «Разрешить пользовательские скрипты».</p>
-          <a class="button secondary" href="setup.html#tampermonkey">Где включить <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          <a class="button secondary" href="setup.html#tampermonkey" data-disclose="#visual-scripts">Где включить <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
         </li>
         <li class="card primary">
           <div class="card-top"><span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></span><span class="step" aria-label="Шаг 3">03</span></div>
@@ -75,11 +75,44 @@
           <a class="install" href="BetterBitrix.user.js">Установить BetterBitrix</a>
         </li>
       </ol>
-      <aside class="after" aria-labelledby="window-option">
-        <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-window"/></svg></span>
-        <div><h3 id="window-option">Чат отдельным окном Chrome</h3><span class="optional-mark">ПО ЖЕЛАНИЮ · ПОСЛЕ УСТАНОВКИ</span></div>
-        <a class="button secondary" href="setup.html#window">Настроить окно <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-      </aside>
+      <details class="visual-panel" id="visual-scripts">
+        <summary><span class="panel-tag">02</span><span>Где включить пользовательские скрипты</span><span class="disclosure" aria-hidden="true"></span></summary>
+        <div class="visual-content">
+          <div class="visual-title"><p>Открой <code>chrome://extensions</code> или <code>edge://extensions</code> в том же профиле.</p><span>ПРИМЕР: EDGE</span></div>
+          <div class="shot-steps">
+            <figure class="shot-step">
+              <figcaption><b>1</b><span>Управление расширениями</span></figcaption>
+              <div class="capture"><button type="button" aria-label="Увеличить скриншот"><img loading="lazy" decoding="async" src="docs/install-shots/edge-menu.png" alt="В меню расширений выбрано «Управление расширениями»"></button></div>
+            </figure>
+            <figure class="shot-step">
+              <figcaption><b>2</b><span>Tampermonkey → Подробнее</span></figcaption>
+              <div class="capture"><button type="button" aria-label="Увеличить скриншот"><img loading="lazy" decoding="async" src="docs/install-shots/edge-details.png" alt="Карточка Tampermonkey и кнопка «Подробные сведения»"></button></div>
+            </figure>
+            <figure class="shot-step">
+              <figcaption><b>3</b><span>Разрешить скрипты</span></figcaption>
+              <div class="capture"><button type="button" aria-label="Увеличить скриншот"><img loading="lazy" decoding="async" src="docs/install-shots/edge-allow.png" alt="Переключатель «Разрешить сценарии пользователей» включён"></button></div>
+            </figure>
+          </div>
+          <div class="visual-foot"><span>В Chrome пункт называется «Разрешить пользовательские скрипты».</span><a href="https://tampermonkey.net/faq.php?locale=en&amp;q=Q209">Если переключателя нет ↗</a></div>
+        </div>
+      </details>
+      <details class="visual-panel" id="visual-window">
+        <summary><span class="panel-tag">↗</span><span>Чат в отдельном окне Chrome</span><span class="optional-mark">ПО ЖЕЛАНИЮ</span><span class="disclosure" aria-hidden="true"></span></summary>
+        <div class="visual-content">
+          <div class="app-steps">
+            <ol>
+              <li><b>Открой рабочий чат в Chrome</b><span>Открой <code>/online/</code> на рабочем портале. Устанавливай именно страницу мессенджера, а не главную Битрикса.</span></li>
+              <li><b>Установи страницу как приложение</b><span>⋮ → Трансляция, сохранение и отправка → Установить страницу как приложение. Подтверди установку.</span></li>
+              <li><b>Смени иконку ярлыка</b><span>Скачай <a href="docs/user-guide/assets/betterbitrix.ico" download>иконку .ico</a>. На рабочем столе: Свойства ярлыка → Ярлык → Сменить значок.</span></li>
+            </ol>
+            <figure class="shot-step app-shot">
+              <figcaption><b>2</b><span>Меню Chrome · Install page as app…</span></figcaption>
+              <div class="capture"><button type="button" aria-label="Увеличить скриншот"><img loading="lazy" decoding="async" src="docs/install-shots/chrome.png" alt="В меню Chrome открыто Cast, save, and share и указано Install page as app"></button></div>
+            </figure>
+          </div>
+          <div class="visual-foot"><span>Обычная установка BetterBitrix работает и без отдельного окна.</span><a href="setup.html#window">Полная инструкция ↗</a></div>
+        </div>
+      </details>
     </section>
   </main>
   <footer class="footer frame" aria-label="Инструкции">
@@ -88,5 +121,7 @@
     <a href="windows/portable.html">Windows Portable</a>
     <a href="docs/user-guide/BetterBitrix-guide.pdf">PDF-гайд</a>
   </footer>
+<dialog class="zoom-shot" aria-labelledby="shot-heading"><header><span id="shot-heading">Скриншот</span><form method="dialog"><button aria-label="Закрыть скриншот">✕</button></form></header><img alt=""></dialog>
+  <script defer src="docs/landing.js"></script>
 </body>
 </html>
