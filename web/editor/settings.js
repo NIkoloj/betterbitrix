@@ -24,13 +24,17 @@
     return { diskFolderId };
   }
 
-  function load(storage, account, legacyFolder) {
+  function defaults(account, origin) {
+    return { diskFolderId: account && origin === 'https://b24.entgld.com' ? '2619463' : '' };
+  }
+
+  function load(storage, account, legacyFolder, origin) {
     const saved = read(storage, account);
-    if (saved || !account || !validFolder(legacyFolder)) return saved ?? { diskFolderId: '' };
+    if (saved || !account || !validFolder(legacyFolder)) return saved ?? defaults(account, origin);
     return write(storage, account, { diskFolderId: String(legacyFolder) });
   }
 
-  const api = { key, read, write, load, validFolder };
+  const api = { key, read, write, load, defaults, validFolder };
   if (typeof window === 'undefined') module.exports = api;
   else editorModules.settings = api;
 })();

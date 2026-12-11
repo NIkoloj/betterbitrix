@@ -1,7 +1,9 @@
 BetterBitrix userscript
-Version: 2.4.24
+Version: 2.4.25
 
 Included:
+- animation now uses the same emoji as the reaction badge;
+- default Disk folder for editor image uploads; per-account preferences preserved;
 - standard emoji for native chat reactions, dark reaction picker, and a brighter sent check;
 - full-height template library with 15 examples, search and per-account local templates;
 - compact formatting toolbar with anchored More, slash commands, and native mention picker;
