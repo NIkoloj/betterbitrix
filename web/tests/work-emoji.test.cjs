@@ -7,12 +7,16 @@ const core = require('../editor/core.js');
 const origin = 'https://portal.example';
 
 test('work picker keeps Unicode and real inline PNG logos distinct', () => {
-  assert.equal(work.search('').length, 14);
+  assert.equal(work.search('').length, 16);
   assert.deepEqual(work.search('ДЖИРА задача').map(x => x.id), ['jira']);
   assert.deepEqual(work.search('миро доска').map(x => x.id), ['miro']);
   assert.equal(work.search('звонок')[0].emoji, '📞');
   assert.equal(work.search('неизвестно').length, 0);
-  for (const brand of work.items.slice(0, 2)) {
+  assert.deepEqual(work.search('слэк').map(x => x.id), ['slack']);
+  assert.deepEqual(work.search('ютьюб видео').map(x => x.id), ['youtube']);
+  const brands = work.items.filter(item => item.url);
+  assert.deepEqual(brands.map(item => item.id), ['miro', 'jira', 'slack', 'youtube']);
+  for (const brand of brands) {
     assert.equal(new URL(brand.url).protocol, 'https:');
     assert.match(brand.url, /\.png$/);
     const input = 'Ссылка ' + brand.code + ' ' + brand.title;

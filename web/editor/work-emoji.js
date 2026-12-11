@@ -6,6 +6,8 @@
   const items = Object.freeze([
     ['miro', 'Miro', '', 'миро доска схема', 'https://framerusercontent.com/images/6FBG66PBxjV2QFaDfIdUi5mi9A.png'],
     ['jira', 'Jira', '', 'джира задача тикет', 'https://jira.atlassian.com/images/64jira.png'],
+    ['slack', 'Slack', '', 'слак слэк slack чат канал', 'https://a.slack-edge.com/9cc0056/img/icons/favicon-32.png'],
+    ['youtube', 'YouTube', '', 'ютуб ютьюб youtube видео ролик', 'https://www.gstatic.com/youtube/img/branding/favicon/favicon_144x144_v2.png'],
     ['call', 'Созвон', '📞', 'звонок встреча call'],
     ['deadline', 'Дедлайн', '🗓️', 'срок расписание календарь'],
     ['important', 'Важно', '📌', 'объявление прочитать информация'],

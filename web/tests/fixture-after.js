@@ -1406,7 +1406,7 @@
     const workToggle = root.querySelector('[data-action=work-emoji]');
     act('work-emoji');
     check(!workBar.hidden && workToggle.getAttribute('aria-expanded') === 'true' &&
-      workBar.querySelectorAll('[data-emoji]').length === 14, 'editor-only work picker opens with 14 choices');
+      workBar.querySelectorAll('[data-emoji]').length === 16, 'editor-only work picker opens with 16 choices');
     const filter = workBar.querySelector('input[type=search]');
     filter.value = 'джира';
     filter.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1430,7 +1430,27 @@
     check(preview.querySelector('img.work-inline-icon')?.getAttribute('src') === jira, 'preview renders the same brand icon');
     setSource('Задача: ' + '[icon=' + miro + ' size=20] Miro');
     check(canvas.querySelector('img.work-inline-icon')?.getAttribute('src') === miro, 'Miro PNG renders inline in the same format');
+    for (const [id, title, query, url] of [
+      ['slack', 'Slack', 'слэк', 'https://a.slack-edge.com/9cc0056/img/icons/favicon-32.png'],
+      ['youtube', 'YouTube', 'ютуб', 'https://www.gstatic.com/youtube/img/branding/favicon/favicon_144x144_v2.png']
+    ]) {
+      setSource('До  после');
+      select(textIn(canvas, 'До  после'), 3);
+      act('work-emoji');
+      filter.value = query;
+      filter.dispatchEvent(new Event('input', { bubbles: true }));
+      const choice = workBar.querySelector('[data-emoji=' + id + ']');
+      check(workBar.querySelectorAll('[data-emoji]').length === 1 && choice?.querySelector('img')?.getAttribute('src') === url,
+        title + ' can be found by its Russian name');
+      choice.click();
+      check(canvas.querySelector('img.work-inline-icon')?.getAttribute('src') === url &&
+        read() === 'До [icon=' + url + ' size=20] ' + title + ' после' && requests.length === beforeWork && !native.value,
+        title + ' inserts an inline logo and name without sending or uploading an image');
+      act('preview');
+      check(preview.querySelector('img.work-inline-icon')?.getAttribute('src') === url, title + ' renders as an icon in preview');
+    }
     const previous = 'Задача: [icon=' + miro + ' size=20] Miro';
+    setSource(previous);
     act('work-emoji');
     workBar.querySelector('[data-emoji=call]').click();
     check(read().includes('📞') && read().includes(previous), 'call emoji is ordinary Unicode alongside the Miro icon');
