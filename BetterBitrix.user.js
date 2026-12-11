@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterBitrix
 // @namespace    local.bitrix-eight-hours
-// @version      2.4.24
+// @version      2.4.25
 // @description  Рабочий таймер, созвоны и визуальный редактор сообщений Bitrix.
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @supportURL   https://github.com/NIkoloj/betterbitrix/issues
@@ -872,13 +872,17 @@
       menuIcons.push(item);messageIcons.push(badge);
       glyphs.push(item+'::after, '+badge+'::after {content:'+JSON.stringify(glyph)+';}');
     }
+    // The native reaction SVG exists only during animation playback.
+    const playingBadges=messageIcons.map(selector=>selector+':has(> svg)');
     const joined=[...menuIcons,...messageIcons].join(', ');
     const pseudo=list=>list.map(selector=>selector+'::after').join(', ');
     const iconCss=joined+' {display:inline-grid!important;place-items:center;background-image:none!important;}\n'+
       pseudo([...menuIcons,...messageIcons])+' {display:block;grid-area:1/1;line-height:1;font-family:"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif;font-weight:400;font-style:normal;pointer-events:none;}\n'+
       pseudo(menuIcons)+' {font-size:28px;}\n'+
       pseudo(messageIcons)+' {font-size:16px;}\n'+
-      menuIcons.map(selector=>selector+' > :is(svg,canvas)').join(', ')+' {grid-area:1/1;visibility:hidden!important;}\n'+
+      [...menuIcons,...messageIcons].map(selector=>selector+' > :is(svg,canvas)').join(', ')+' {grid-area:1/1;visibility:hidden!important;pointer-events:none;}\n'+
+      '@keyframes b24-reaction-pop {0%{transform:scale(.7);}40%{transform:scale(1.32);}70%{transform:scale(.94);}100%{transform:scale(1);}}\n'+
+      '@media (prefers-reduced-motion: no-preference) {'+pseudo(playingBadges)+' {animation:b24-reaction-pop .42s ease-out;}}\n'+
       glyphs.join('\n');
     const style=document.createElement('style'); style.id='b24-chat-reaction-style';
     style.textContent=iconCss+'\n'+
@@ -2840,13 +2844,17 @@
         return { diskFolderId };
       }
 
-      function load(storage, account, legacyFolder) {
+      function defaults(account, origin) {
+        return { diskFolderId: account && origin === 'https://b24.entgld.com' ? '2619463' : '' };
+      }
+
+      function load(storage, account, legacyFolder, origin) {
         const saved = read(storage, account);
-        if (saved || !account || !validFolder(legacyFolder)) return saved ?? { diskFolderId: '' };
+        if (saved || !account || !validFolder(legacyFolder)) return saved ?? defaults(account, origin);
         return write(storage, account, { diskFolderId: String(legacyFolder) });
       }
 
-      const api = { key, read, write, load, validFolder };
+      const api = { key, read, write, load, defaults, validFolder };
       if (typeof window === 'undefined') module.exports = api;
       else editorModules.settings = api;
     })();
@@ -4697,8 +4705,8 @@
         current.handoff = saved?.handoff ?? null;
         current.handoffId = saved?.handoffId ?? null;
         current.hasDraft = Boolean(saved);
-        try { current.settings = settings.load(localStorage, account, (saved ?? current.recovery)?.folder); }
-        catch { current.settings = { diskFolderId: '' }; }
+        try { current.settings = settings.load(localStorage, account, (saved ?? current.recovery)?.folder, location.origin); }
+        catch { current.settings = settings.defaults(account, location.origin); }
         const text = saved?.text ?? baseline;
         loadFiles(current, saved);
         source.value = text;
@@ -5831,7 +5839,7 @@
       }
       window.addEventListener('storage', event => {
         if (!state?.ready || !state.account || event.key !== settings.key(state.account)) return;
-        try { state.settings = settings.read(localStorage, state.account) ?? { diskFolderId: '' }; }
+        try { state.settings = settings.read(localStorage, state.account) ?? settings.defaults(state.account, location.origin); }
         catch { return; }
         update();
         void uploadFiles();

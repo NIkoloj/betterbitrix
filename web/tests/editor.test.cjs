@@ -25,6 +25,21 @@ test('Disk settings migrate old drafts once, isolate accounts and preserve an ex
   assert.deepEqual(settings.load(storage, '72', '317'), { diskFolderId: '' });
 });
 
+test('Disk upload default is portal-only and never overrides personal settings', () => {
+  const map = new Map();
+  const storage = { getItem: key => map.get(key), setItem: (key, value) => map.set(key, value) };
+  const portal = 'https://b24.entgld.com';
+  assert.deepEqual(settings.load(storage, '72', undefined, portal), { diskFolderId: '2619463' });
+  assert.deepEqual(settings.load(storage, '72', undefined, origin), { diskFolderId: '' });
+  assert.deepEqual(settings.load(storage, null, undefined, portal), { diskFolderId: '' });
+  assert.equal(map.size, 0);
+  settings.write(storage, '72', { diskFolderId: '317' });
+  assert.deepEqual(settings.load(storage, '72', undefined, portal), { diskFolderId: '317' });
+  settings.write(storage, '72', { diskFolderId: '' });
+  assert.deepEqual(settings.load(storage, '72', undefined, portal), { diskFolderId: '' });
+  assert.deepEqual(settings.load(storage, '73', undefined, portal), { diskFolderId: '2619463' });
+});
+
 test('native thumbnails keep size and title while checking unsafe attributes and URLs', () => {
   const text = `[icon=${a} size=100 title=Before] [icon=${b} width=70 height=50]`;
   const row = core.mediaLine(text, origin);

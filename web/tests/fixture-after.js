@@ -625,6 +625,26 @@
     check(nativeReactionClicks.join(',')===reactionTypes.join(',') &&
       getComputedStyle(reactionBadge.firstElementChild,'::after').content===reactionGlyphs[3] && reactionBadge.textContent==='3',
       'each original reaction target still receives clicks; message badges match without changing the count');
+    const animatedIcon = reactionBadge.firstElementChild;
+    const nativeSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    animatedIcon.append(nativeSvg);
+    const motionIsAllowed = matchMedia('(prefers-reduced-motion: no-preference)').matches;
+    check(getComputedStyle(nativeSvg).visibility === 'hidden' &&
+      getComputedStyle(animatedIcon, '::after').animationName === (motionIsAllowed ? 'b24-reaction-pop' : 'none') &&
+      reactionBadge.textContent === '3',
+      'known badges hide the native animation and animate the replacement without touching the tally');
+    nativeSvg.remove();
+    check(getComputedStyle(animatedIcon, '::after').animationName === 'none' &&
+      getComputedStyle(animatedIcon, '::after').content === reactionGlyphs[3],
+      'only the replacement emoji remains after the native playback ends');
+    const unknownIcon = animatedIcon.cloneNode();
+    unknownIcon.classList.replace('reaction-icon_wonder', 'reaction-icon_unknown');
+    reactionBadge.append(unknownIcon);
+    unknownIcon.append(nativeSvg);
+    check(getComputedStyle(nativeSvg).visibility === 'visible' &&
+      getComputedStyle(unknownIcon, '::after').animationName === 'none',
+      'unknown reactions retain their native animation');
+    unknownIcon.remove();
     check(themeBackground('in-quote') === 'rgb(46, 69, 90)' && themeBackground('out-quote') === 'rgb(50, 94, 135)' &&
       getComputedStyle(themeElement('out-quote')).boxShadow.includes('rgb(100, 175, 229)') &&
       contrast(fill('out-quote-text'),themeBackground('out-quote')) >= 4.5 &&

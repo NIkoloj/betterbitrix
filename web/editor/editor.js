@@ -1159,8 +1159,8 @@
     current.handoff = saved?.handoff ?? null;
     current.handoffId = saved?.handoffId ?? null;
     current.hasDraft = Boolean(saved);
-    try { current.settings = settings.load(localStorage, account, (saved ?? current.recovery)?.folder); }
-    catch { current.settings = { diskFolderId: '' }; }
+    try { current.settings = settings.load(localStorage, account, (saved ?? current.recovery)?.folder, location.origin); }
+    catch { current.settings = settings.defaults(account, location.origin); }
     const text = saved?.text ?? baseline;
     loadFiles(current, saved);
     source.value = text;
@@ -2293,7 +2293,7 @@
   }
   window.addEventListener('storage', event => {
     if (!state?.ready || !state.account || event.key !== settings.key(state.account)) return;
-    try { state.settings = settings.read(localStorage, state.account) ?? { diskFolderId: '' }; }
+    try { state.settings = settings.read(localStorage, state.account) ?? settings.defaults(state.account, location.origin); }
     catch { return; }
     update();
     void uploadFiles();
