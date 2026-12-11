@@ -21,19 +21,20 @@
     return (Array.isArray(payload?.data) ? payload.data : []).slice(0, 18).flatMap(gif => {
       const images = gif?.images;
       const still = mediaUrl(images?.fixed_width_still?.url);
-      const full = mediaUrl(images?.fixed_width?.url) ?? mediaUrl(images?.downsized?.url) ?? mediaUrl(images?.original?.url);
+      const full = mediaUrl(images?.downsized?.url) ?? mediaUrl(images?.fixed_width?.url) ?? mediaUrl(images?.original?.url);
+      const preview = mediaUrl(images?.fixed_width?.url) ?? full;
       const key = typeof gif?.id === 'string' ? gif.id : full;
       if (!full || seen.has(key)) return [];
       seen.add(key);
-      return [{ still: still ?? full, full, title: typeof gif.title === 'string' && gif.title.trim() ? gif.title.slice(0, 140) : 'GIF' }];
+      return [{ still: still ?? preview, preview, full, title: typeof gif.title === 'string' && gif.title.trim() ? gif.title.slice(0, 140) : 'GIF' }];
     });
   }
-  const markup = url => {
+  const messageUrl = url => {
     const valid = mediaUrl(url);
     if (!valid) throw Error('Некорректный адрес GIF.');
-    return '[icon=' + valid + ' size=160]';
+    return valid;
   };
-  const api = { mediaUrl, cleanKey, searchUrl, parse, markup };
+  const api = { mediaUrl, cleanKey, searchUrl, parse, messageUrl };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else editorModules.giphy = api;
 })();

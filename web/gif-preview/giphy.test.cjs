@@ -14,15 +14,16 @@ test('queries only the GIPHY endpoint with a safe rating and separate URL parame
   assert.equal(url.searchParams.get('offset'),'499');
   assert.throws(()=>api.searchUrl('кот','invalid',0));
 });
-test('only HTTPS GIPHY GIFs are interpolated into chat markup',()=>{
-  assert.equal(api.markup(gif),'[icon='+gif+' size=160]');
-  for(const url of ['https://giphy.com/x.gif','https://media.giphy.com.evil.example/a.gif','https://media.giphy.com/a.gif]','http://media.giphy.com/a.gif','https://someone@media.giphy.com/a.gif','https://media.giphy.com/a.webp','https://media.giphy.com/x.gif?q=[t]','javascript:alert(1)']) assert.throws(()=>api.markup(url));
+test('only HTTPS GIPHY GIFs are sent as a plain URL',()=>{
+  assert.equal(api.messageUrl(gif),gif);
+  for(const url of ['https://giphy.com/x.gif','https://media.giphy.com.evil.example/a.gif','https://media.giphy.com/a.gif]','http://media.giphy.com/a.gif','https://someone@media.giphy.com/a.gif','https://media.giphy.com/a.webp','https://media.giphy.com/x.gif?q=[t]','javascript:alert(1)']) assert.throws(()=>api.messageUrl(url));
 });
 test('preview parser keeps rendition order and carries a separate thumbnail',()=>{
   const fixed='https://media.giphy.com/a.gif';
   const still='https://i.giphy.com/s.gif';
-  const image={id:'a',title:'Cat',images:{fixed_width:{url:fixed},fixed_width_still:{url:still}}};
-  assert.deepEqual(api.parse({data:[image,image,{images:{original:{url:gif}}}]}),[{full:fixed,still,title:'Cat'},{full:gif,still:gif,title:'GIF'}]);
+  const high='https://media.giphy.com/a-full.gif?cid=example';
+  const image={id:'a',title:'Cat',images:{fixed_width:{url:fixed},fixed_width_still:{url:still},downsized:{url:high}}};
+  assert.deepEqual(api.parse({data:[image,image,{images:{original:{url:gif}}}]}),[{full:high,still,preview:fixed,title:'Cat'},{full:gif,still:gif,preview:gif,title:'GIF'}]);
 });
 test('preview bundle only requests GIPHY access and has no built-in key or update URL',()=>{
   const source=render();

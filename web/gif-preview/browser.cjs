@@ -28,7 +28,7 @@ const before=() => {
     calls.push(args);
     const timer=setTimeout(()=>args.onload({status:200,response:{pagination:{total_count:1},data:[{id:'one',
       title:'Demo GIF & test', images:{fixed_width:{url:'https://media3.giphy.com/media/xyz/200.gif?cid=mock'},
-        fixed_width_still:{url:'https://media3.giphy.com/media/xyz/200_s.gif?cid=mock'}}}]}}),10);
+        fixed_width_still:{url:'https://media3.giphy.com/media/xyz/200_s.gif?cid=mock'}, downsized:{url:'https://media3.giphy.com/media/xyz/full.gif?cid=mock'}}}]}}),10);
     return {abort:()=>clearTimeout(timer)};
   };
 };
@@ -72,11 +72,11 @@ const run=async () => {
   }
   (await search()).click();
   await wait(170);
-  assert(sent.length===1 && sent[0]==='[icon=https://media3.giphy.com/media/xyz/200.gif?cid=mock size=160]','click sends one inline GIF');
+  assert(sent.length===1 && sent[0]==='https://media3.giphy.com/media/xyz/full.gif?cid=mock','click sends one full-size GIF URL without icon markup');
   source.value='Не стирать';
   (await search()).click();
   await wait(20);
-  assert(sent.length===1 && source.value.startsWith('Не стирать\n[icon='),'draft preserved and never autosent');
+  assert(sent.length===1 && source.value.startsWith('Не стирать\nhttps://media3.giphy.com/'),'draft preserved and never autosent');
   const stale=await search();
   row.dataset.dialogId='chat13';
   stale.click();
@@ -97,7 +97,7 @@ const run=async () => {
   mounted.querySelector('.launch').click();
   const field = mounted.querySelector('input[type=search]'); field.value='кот'; field.form.requestSubmit();
   await wait(35); mounted.querySelector('.tile').click(); await wait(20);
-  assert(rich.querySelector('strong')?.textContent==='Существующий черновик' && rich.textContent.includes('[icon=') && sent.length===1,'rich draft formatting survives without auto-send');
+  assert(rich.querySelector('strong')?.textContent==='Существующий черновик' && rich.textContent.includes('https://media3.giphy.com/') && sent.length===1,'rich draft formatting survives without auto-send');
 };
 async function main(){
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'bb-giphy-browser-'));

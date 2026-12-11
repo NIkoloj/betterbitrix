@@ -6036,19 +6036,20 @@
         return (Array.isArray(payload?.data) ? payload.data : []).slice(0, 18).flatMap(gif => {
           const images = gif?.images;
           const still = mediaUrl(images?.fixed_width_still?.url);
-          const full = mediaUrl(images?.fixed_width?.url) ?? mediaUrl(images?.downsized?.url) ?? mediaUrl(images?.original?.url);
+          const full = mediaUrl(images?.downsized?.url) ?? mediaUrl(images?.fixed_width?.url) ?? mediaUrl(images?.original?.url);
+          const preview = mediaUrl(images?.fixed_width?.url) ?? full;
           const key = typeof gif?.id === 'string' ? gif.id : full;
           if (!full || seen.has(key)) return [];
           seen.add(key);
-          return [{ still: still ?? full, full, title: typeof gif.title === 'string' && gif.title.trim() ? gif.title.slice(0, 140) : 'GIF' }];
+          return [{ still: still ?? preview, preview, full, title: typeof gif.title === 'string' && gif.title.trim() ? gif.title.slice(0, 140) : 'GIF' }];
         });
       }
-      const markup = url => {
+      const messageUrl = url => {
         const valid = mediaUrl(url);
         if (!valid) throw Error('Некорректный адрес GIF.');
-        return '[icon=' + valid + ' size=160]';
+        return valid;
       };
-      const api = { mediaUrl, cleanKey, searchUrl, parse, markup };
+      const api = { mediaUrl, cleanKey, searchUrl, parse, messageUrl };
       if (typeof module === 'object' && module.exports) module.exports = api;
       else editorModules.giphy = api;
     })();
@@ -6221,8 +6222,8 @@
         if (!same()) { m.status.textContent = 'Чат изменился. Откройте GIF заново в нужном чате.'; return; }
         const base = composer.draftText(native);
         if (typeof base !== 'string') { m.status.textContent = 'Не удалось прочитать поле чата.'; return; }
-        const markup = giphy.markup(gif.full);
-        const text = (base ? base + '\n' : '') + markup;
+        const message = giphy.messageUrl(gif.full);
+        const text = (base ? base + '\n' : '') + message;
         m.sending = true;
         const finish = message => {
           m.sending = false;
@@ -6247,8 +6248,8 @@
             Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(native, text);
           } else {
             // Keep existing mentions and inline formatting in a contenteditable draft.
-            if (base) native.append(document.createElement('br'), document.createTextNode(markup));
-            else native.replaceChildren(document.createTextNode(markup));
+            if (base) native.append(document.createElement('br'), document.createTextNode(message));
+            else native.replaceChildren(document.createTextNode(message));
           }
           native.dispatchEvent(new Event('input',{bubbles:true,composed:true}));
         } catch { finish('Поле чата не приняло GIF.'); return; }
@@ -6303,7 +6304,7 @@
                 img.loading = 'lazy';
                 img.src = gif.still;
                 if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-                  tile.addEventListener('pointerenter', () => { img.src = gif.full; });
+                  tile.addEventListener('pointerenter', () => { img.src = gif.preview; });
                   tile.addEventListener('pointerleave', () => { img.src = gif.still; });
                 }
                 tile.append(img);
