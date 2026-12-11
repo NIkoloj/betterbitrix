@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Быстрая настройка · BetterBitrix</title>
+  <link rel="icon" href="docs/user-guide/assets/betterbitrix.ico">
+  <link rel="stylesheet" href="docs/landing.css">
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="svg-defs" aria-hidden="true">
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-5 3v-3H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M7 9h10M7 13h7"/></symbol>
+  <symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M9 3H4v6h2a2 2 0 0 1 0 4H4v7h6v-2a2 2 0 0 1 4 0v2h6v-7h-2a2 2 0 0 1 0-4h2V3h-5v2a3 3 0 0 1-6 0Z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol>
+  <symbol id="i-window" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.1m3 0h.1"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.7 14.2A8 8 0 0 1 9.8 4.3 8 8 0 1 0 19.7 14.2Z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="m4 20 4-.8 11-11a2 2 0 0 0-3-3l-11 11zm10-13 3 3"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 3v5m8-5v5M4 11h16m-11 4h1m4 0h1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></symbol>
+</svg>
+  <header class="top frame"><a class="brand" href="index.html"><span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg></span>BetterBitrix</a><a class="version" href="index.html">К установке</a></header>
+  <main class="detail frame">
+    <h1>Быстрая настройка</h1>
+    <p class="intro">В том же профиле Chrome, где открыт рабочий чат.</p>
+    <section id="tampermonkey" aria-labelledby="scripts-title">
+      <h2 id="scripts-title">Разрешить скрипты</h2>
+      <ol>
+        <li>Откройте в адресной строке <code>chrome://extensions</code><button class="copy-btn" type="button" id="copy-extensions" hidden>Копировать адрес</button><span id="copy-status" class="notice" role="status"></span>.</li>
+        <li>На карточке Tampermonkey нажмите <strong>Подробнее</strong> и включите <strong>Разрешить пользовательские скрипты</strong>.</li>
+        <li>Если доступ к сайтам ограничен, разрешите расширению работу на вашем портале.</li>
+      </ol>
+      <a class="install download-link" href="BetterBitrix.user.js">Установить BetterBitrix</a>
+      <p class="notice">После подтверждения обновите чат. Если переключатель заблокирован, обратитесь к администратору.</p>
+      <figure><img src="docs/user-guide/assets/03-install.svg" alt="Tampermonkey из магазина, переключатель скриптов и кнопка установки BetterBitrix"></figure>
+    </section>
+    <section id="window" aria-labelledby="window-title">
+      <h2 id="window-title">Открывать чат отдельным окном</h2>
+      <ol>
+        <li>Откройте рабочий мессенджер, полученный от команды, в обычной вкладке Chrome.</li>
+        <li>В меню <strong>⋮ → Транслировать, сохранить, поделиться</strong> выберите <strong>Установить страницу как приложение</strong> и подтвердите.</li>
+        <li>Скачайте <a href="docs/user-guide/assets/betterbitrix.ico" download>значок .ico</a> в постоянную папку. На ярлыке рабочего стола откройте <strong>Свойства → Ярлык → Сменить значок → Обзор</strong>, выберите файл, затем <strong>ОК → Применить</strong>.</li>
+      </ol>
+      <p class="notice">Если ярлыка нет: <code>chrome://apps</code> → правый клик по чату → <strong>Создать ярлык</strong> → <strong>Рабочий стол</strong>. Меняется только значок ярлыка.</p>
+      <figure><img src="docs/user-guide/assets/01-chrome.svg" alt="В Chrome выберите Установить страницу как приложение и подтвердите"></figure>
+    </section>
+  </main>
+  <footer class="footer frame"><a href="INSTALL.html">Полная инструкция</a><a href="docs/user-guide/BetterBitrix-guide.pdf">PDF-гайд</a></footer>
+  <script>
+    const copy = document.querySelector('#copy-extensions');
+    const status = document.querySelector('#copy-status');
+    if (navigator.clipboard && window.isSecureContext) {
+      copy.hidden = false;
+      copy.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText('chrome://extensions');
+          status.textContent = ' Скопировано';
+        } catch {
+          status.textContent = ' Выделите адрес и скопируйте вручную';
+        }
+      });
+    }
+  </script>
+</body>
+</html>

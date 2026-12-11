@@ -39,11 +39,28 @@ test('the Portable generator still takes only the shared timer and calendar core
 
 
 test('the Pages Portable link matches the Windows release guide and package version', () => {
-  const page = read('index.html');
+  const page = read('windows/portable.html');
   const guide = read('windows/README.md');
   const version = /<Version>([\d.]+)<\/Version>/.exec(read('windows/Directory.Build.props'))?.[1];
   const download = /\[Скачать ZIP\]\((https:\/\/github\.com\/NIkoloj\/betterbitrix\/releases\/download\/[^)]+\.zip)\)/.exec(guide)?.[1];
   assert.ok(version);
   assert.ok(download?.endsWith('/BetterBitrixPortable-' + version + '-win-x64.zip'));
   assert.ok(page.includes('href="' + download + '">Скачать приложение Windows ' + version + '</a>'));
+});
+
+test('the landing shows a direct install route while detailed guides live off-page', () => {
+  const page = read('index.html');
+  assert.equal((page.match(/href="BetterBitrix\.user\.js"/g) || []).length, 1);
+  assert.match(page, /chromewebstore\.google\.com\/detail\/tampermonkey\/dhdgffkkebhmkfjojejmpbldmpobfkfo/);
+  assert.doesNotMatch(page, /(?:https?:\/\/)?b24\.entgld\.com|BetterBitrixPortable-.*\.zip/);
+  assert.match(page, /aria-label="Шаг 1"[\s\S]*?chromewebstore[\s\S]*?aria-label="Шаг 2"[\s\S]*?Разрешить пользовательские скрипты[\s\S]*?setup\.html#tampermonkey[\s\S]*?aria-label="Шаг 3"[\s\S]*?href="BetterBitrix\.user\.js"[\s\S]*?<\/ol>[\s\S]*?ПО ЖЕЛАНИЮ[\s\S]*?setup\.html#window/);
+  for (const href of ['INSTALL.html','web/guide.html','docs/user-guide/BetterBitrix-guide.pdf',
+    'windows/portable.html','setup.html#window','setup.html#tampermonkey']) {
+    assert.ok(page.includes('href="' + href + '"'), href);
+    const [file, fragment] = href.split('#');
+    assert.ok(fs.existsSync(path.join(root, file)), file);
+    if (fragment) assert.ok(read(file).includes('id="' + fragment + '"'));
+  }
+  assert.match(read('setup.html'), /href="docs\/user-guide\/assets\/betterbitrix\.ico" download/);
+  assert.match(read('windows/portable.html'), /href="companion\/BetterBitrixPortable\.user\.js"/);
 });

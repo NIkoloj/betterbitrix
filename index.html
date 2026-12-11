@@ -3,49 +3,90 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="color-scheme" content="light dark">
-  <title>BetterBitrix</title>
-  <style>
-    :root{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#17212b;background:#f3f6f9}
-    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px}
-    main{width:min(620px,100%);padding:32px;background:#fff;border:1px solid #dce4eb;border-radius:18px;box-shadow:0 16px 50px #24425e18}
-    h1{margin:0 0 10px;font-size:34px}h2{margin:24px 0 10px;font-size:20px}p{color:#536273;line-height:1.55}.version{font-size:13px;color:#7a8794}
-    .install{display:inline-flex;align-items:center;justify-content:center;max-width:100%;text-align:center;margin-top:12px;padding:13px 18px;border-radius:10px;background:#0d83dd;color:#fff;text-decoration:none;font-weight:700}.install:hover{background:#0874c4}
-    ol{padding-left:22px;color:#405164;line-height:1.6}li+li{margin-top:8px}a{overflow-wrap:anywhere}.note{margin-top:22px;padding:12px 14px;border-radius:10px;background:#eef6fc;font-size:14px}
-    @media(prefers-color-scheme:dark){:root{color:#edf3f7;background:#11171d}main{background:#192229;border-color:#31404c}p,.version,ol{color:#aebbc5}.note{background:#172f40}}
-    @media(max-width:480px){body{padding:16px}main{padding:24px}}
-  </style>
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="BetterBitrix: установите редактор, таймер и тёмную тему для рабочего чата.">
+  <title>BetterBitrix · Установка</title>
+  <link rel="icon" href="docs/user-guide/assets/betterbitrix.ico">
+  <link rel="stylesheet" href="docs/landing.css">
 </head>
 <body>
-  <main>
+<svg xmlns="http://www.w3.org/2000/svg" class="svg-defs" aria-hidden="true">
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-5 3v-3H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M7 9h10M7 13h7"/></symbol>
+  <symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M9 3H4v6h2a2 2 0 0 1 0 4H4v7h6v-2a2 2 0 0 1 4 0v2h6v-7h-2a2 2 0 0 1 0-4h2V3h-5v2a3 3 0 0 1-6 0Z"/></symbol>
+  <symbol id="i-switch" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="6"/><circle cx="15" cy="12" r="3"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol>
+  <symbol id="i-window" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.1m3 0h.1"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.7 14.2A8 8 0 0 1 9.8 4.3 8 8 0 1 0 19.7 14.2Z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="m4 20 4-.8 11-11a2 2 0 0 0-3-3l-11 11zm10-13 3 3"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 3v5m8-5v5M4 11h16m-11 4h1m4 0h1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></symbol>
+</svg>
+  <header class="top frame">
+    <a class="brand" href="index.html"><span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg></span>BetterBitrix</a>
     <div class="version">Версия 2.4.24</div>
-    <h1>BetterBitrix</h1>
-    <p>Рабочий таймер, быстрая запись восьми часов, ссылки на созвоны и визуальный редактор сообщений в Bitrix.</p>
-    <a class="install" href="BetterBitrix.user.js">Установить BetterBitrix</a>
-    <p><a href="docs/user-guide/BetterBitrix-guide.pdf">Гайд с картинками (PDF)</a> · <a href="https://github.com/NIkoloj/betterbitrix/blob/main/docs/user-guide/BetterBitrix-guide.md">Исходник Markdown</a></p>
-    <section aria-labelledby="first-install">
-      <h2 id="first-install">Первая установка</h2>
-      <ol>
-        <li>Установите <a href="https://www.tampermonkey.net/">Tampermonkey</a> из магазина расширений своего браузера. В Chrome / Edge включите у расширения <strong>«Разрешить пользовательские скрипты»</strong> и доступ к <strong>b24.entgld.com</strong>.</li>
-        <li>Нажмите <strong>«Установить BetterBitrix»</strong> выше и подтвердите установку в Tampermonkey.</li>
-        <li>Откройте Bitrix в этом же профиле браузера и обновите страницу. В панели BetterBitrix нажмите шестерёнку, откройте нужную задачу и выберите <strong>«Текущая задача»</strong>.</li>
-        <li>Нажмите <strong>«Настроить Bitrix»</strong>. Через обычную форму учёта времени задачи сохраните <strong>8 часов, 0 минут</strong> с комментарием <strong>«Работа над проектом»</strong>.</li>
-      </ol>
-      <div class="note">Эти 8 часов — настоящая запись за сегодня. После настройки используйте таймер со следующего рабочего дня. Если BetterBitrix уже настроен, повторять запись при обновлении не нужно.</div>
-      <p>Созвоны доступны по значку календаря. Ссылку на дейлик можно сохранить в настройках. <a href="INSTALL.html">Установка и настройки</a>.</p>
-      <p>В веб-чате нажмите серую иконку с карандашом в левой части панели под полем сообщения. <a href="web/guide.html">Как пользоваться редактором</a>.</p>
+  </header>
+  <main class="frame">
+    <section class="hero" aria-labelledby="headline">
+      <div class="hero-copy">
+        <p class="eyebrow"><span></span> ДОПОЛНЕНИЕ К BITRIX24</p>
+        <h1 id="headline">Чат без<br><em>лишнего.</em></h1>
+        <p class="lead">Тёмная тема, редактор сообщений,<br class="wide-break"> таймер и созвоны под рукой.</p>
+      </div>
+      <figure class="product" aria-label="Схема интерфейса BetterBitrix: тёмный чат, таймер и редактор">
+        <div class="product-glow"></div>
+        <div class="mock" aria-hidden="true">
+          <div class="mockbar">
+            <div class="mock-label"><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg> Рабочий чат</div>
+            <div class="mock-controls"><span class="mock-timer"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg> 02:34:08</span><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg></div>
+          </div>
+          <div class="mock-body">
+            <div class="chat-rail"><span>Р<b>2</b></span><span>А</span><span>К</span></div>
+            <div class="chat-thread">
+              <div class="chat-title">Ревью <span>Сегодня</span></div>
+              <div class="bubble incoming">Когда посмотрим варианты?</div>
+              <div class="bubble outgoing"><strong>Ревью в 15:00</strong><small>Сравним два варианта.</small><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></div>
+              <div class="mock-compose"><span><svg class="icon" aria-hidden="true"><use href="#i-pen"/></svg> Редактор</span><span class="mock-send"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></span></div>
+            </div>
+          </div>
+        </div>
+      </figure>
     </section>
-    <section aria-labelledby="windows-install">
-      <h2 id="windows-install">Приложение Windows</h2>
-      <ol>
-        <li>Скачайте ZIP ниже, распакуйте в постоянную папку и запустите <strong>BetterBitrix.Desktop.exe</strong>. Отдельная установка .NET не нужна.</li>
-        <li>В настройках приложения нажмите <strong>«Установить мост Tampermonkey»</strong>, затем <strong>«Связать с браузером»</strong>. Используйте тот же профиль, где открыт Bitrix; при запросе разрешите мосту соединение с <strong>127.0.0.1</strong>.</li>
-        <li>Обновите вкладки Bitrix. Обычный BetterBitrix и мост оставьте включёнными. Уже выполненная настройка задачи используется и в Windows.</li>
+    <section class="setup" aria-labelledby="setup-title">
+      <div class="row-title"><h2 id="setup-title">Установка</h2><span>CHROME · WINDOWS</span></div>
+      <ol class="route" aria-label="Шаги установки по порядку">
+        <li class="card">
+          <div class="card-top"><span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-puzzle"/></svg></span><span class="step" aria-label="Шаг 1">01</span></div>
+          <h3>Tampermonkey</h3>
+          <p>Сначала установите расширение.</p>
+          <a class="button secondary" href="https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo">Открыть в магазине <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        </li>
+        <li class="card">
+          <div class="card-top"><span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-switch"/></svg></span><span class="step" aria-label="Шаг 2">02</span></div>
+          <h3>Разрешение скриптов</h3>
+          <p>В Tampermonkey включите «Разрешить пользовательские скрипты».</p>
+          <a class="button secondary" href="setup.html#tampermonkey">Где включить <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        </li>
+        <li class="card primary">
+          <div class="card-top"><span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></span><span class="step" aria-label="Шаг 3">03</span></div>
+          <h3>BetterBitrix</h3>
+          <p>Подтвердите установку и обновите чат.</p>
+          <a class="install" href="BetterBitrix.user.js">Установить BetterBitrix</a>
+        </li>
       </ol>
-      <p>При обновлении закройте приложение через трей, замените файлы и сохраните папку <strong>data</strong>. Обновите мост Tampermonkey и перезагрузите вкладки Bitrix.</p>
+      <aside class="after" aria-labelledby="window-option">
+        <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-window"/></svg></span>
+        <div><h3 id="window-option">Чат отдельным окном Chrome</h3><span class="optional-mark">ПО ЖЕЛАНИЮ · ПОСЛЕ УСТАНОВКИ</span></div>
+        <a class="button secondary" href="setup.html#window">Настроить окно <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </aside>
     </section>
-    <p>В Portable 0.3.5 мост восстанавливает связь после возврата к сохранённой вкладке Bitrix.</p>
-    <p><a href="https://github.com/NIkoloj/betterbitrix/releases/download/v2.4.14/BetterBitrixPortable-0.3.5-win-x64.zip">Скачать приложение Windows 0.3.5</a> · <a href="windows/companion/BetterBitrixPortable.user.js">Обновить мост Tampermonkey</a></p>
   </main>
+  <footer class="footer frame" aria-label="Инструкции">
+    <a href="INSTALL.html">Настройки</a>
+    <a href="web/guide.html">Редактор</a>
+    <a href="windows/portable.html">Windows Portable</a>
+    <a href="docs/user-guide/BetterBitrix-guide.pdf">PDF-гайд</a>
+  </footer>
 </body>
 </html>
