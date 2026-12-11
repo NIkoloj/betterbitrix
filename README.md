@@ -20,6 +20,8 @@ BetterBitrix для Bitrix24 включает таймер рабочего дн
 
 ## Установка
 
+**[Гайд с картинками: Chrome, значок, настройка и примеры](docs/user-guide/BetterBitrix-guide.md)** · [Скачать PDF](https://nikoloj.github.io/betterbitrix/docs/user-guide/BetterBitrix-guide.pdf).
+
 1. Установите Tampermonkey.
 2. Разрешите расширению выполнять пользовательские скрипты и работать на `b24.entgld.com`.
 3. Откройте [страницу установки](https://nikoloj.github.io/betterbitrix/).
@@ -28,6 +30,8 @@ BetterBitrix для Bitrix24 включает таймер рабочего дн
 Если старая версия была вставлена в Tampermonkey вручную, установите BetterBitrix по ссылке поверх неё. Начиная с версии 2.3.0 обновления доставляются автоматически.
 
 Подробная настройка и описание защитных механизмов находятся в [INSTALL.md](INSTALL.md).
+
+Обновить PDF после правок Markdown или иллюстраций: `node docs/user-guide/build-pdf.cjs` (Chrome или Edge).
 
 ## Выпуск обновления
 
