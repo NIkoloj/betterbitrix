@@ -2319,6 +2319,17 @@
   canvas.addEventListener('click', event => {
     if (event.target.closest('a') && !event.target.closest('[data-images]')) event.preventDefault();
   });
+  // The GIF picker passes a direct media URL, not a synthetic clipboard paste.
+  canvas.addEventListener('betterbitrix:insert-gif', event => {
+    if (!state || !dialog.open || canvas.hidden || typeof event.detail !== 'string') return;
+    const url = core.safeUrl(event.detail, origin);
+    if (!url) return;
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' || parsed.port || !/.gif$/i.test(parsed.pathname) ||
+        !/^(?:static[12]?.klipy.com|(?:mediad*|i).giphy.com)$/i.test(parsed.hostname)) return;
+    rememberSelection();
+    if (addPictures([{ url }], null)) event.preventDefault();
+  });
   canvas.addEventListener('paste', event => {
     event.preventDefault();
     const transfer = event.clipboardData;

@@ -3,18 +3,11 @@
   const picker=editorModules.gifPicker;
   if (!picker) return;
   function insertUrl(canvas,url) {
-    const sameUrlCount=()=>[...canvas.querySelectorAll('[data-images]')].filter(row=>row.dataset.images===url).length +
-      (canvas.textContent.split(url).length-1);
-    const before=sameUrlCount();
     const page=typeof unsafeWindow==='object' && unsafeWindow?.location?.origin===location.origin ? unsafeWindow : canvas.ownerDocument.defaultView;
     try {
-      const data=new page.DataTransfer();data.setData('text/plain',url);
-      const event=new page.ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true,composed:false});
-      canvas.dispatchEvent(event);
-    } catch { /* The editor may not accept a ClipboardEvent from another realm. */ }
-    if(sameUrlCount()>before)return true;
-    // In browsers that reject a synthetic paste, use an ordinary, undoable text edit.
-    return canvas.ownerDocument.execCommand('insertText',false,(canvas.textContent ? '\n' : '')+url+'\n') && sameUrlCount()>before;
+      const event=new page.CustomEvent('betterbitrix:insert-gif',{detail:url,cancelable:true});
+      return !canvas.dispatchEvent(event);
+    } catch {return false;}
   }
   const seen=new WeakSet();
   const findRange=(root,canvas) => {

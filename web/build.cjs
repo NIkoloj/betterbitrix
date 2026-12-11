@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { integrated } = require('./gif-preview/integrated.cjs');
+const { render } = require('./klipy-preview/build.cjs');
 const target = path.join(__dirname, 'BetterBitrix.core.js');
 const begin = '  // BEGIN GENERATED CHAT EDITOR';
 const end = '  // END GENERATED CHAT EDITOR';
@@ -45,7 +45,7 @@ if (built !== source) {
 
 const releasePath = path.join(__dirname, '../BetterBitrix.user.js');
 const releaseHeader = fs.readFileSync(path.join(__dirname, '../BetterBitrix.meta.js'), 'utf8').replace(/\r\n/g, '\n');
-const release = integrated(built.replace(/\r\n/g, '\n'), releaseHeader);
+const release = render({shared:true,source:built.replace(/\r\n/g, '\n'),releaseHeader});
 if (fs.readFileSync(releasePath, 'utf8').replace(/\r\n/g, '\n') !== release) {
   if (process.argv.includes('--check')) throw Error('Run node web/build.cjs to refresh the distribution');
   fs.writeFileSync(releasePath, release);

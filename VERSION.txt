@@ -1,8 +1,8 @@
 BetterBitrix userscript
-Version: 2.6.1
+Version: 2.6.2
 
 Included:
-- GIPHY search in chat and editor, with shared settings from Bitrix Disk;
+- KLIPY search in chat and editor, with shared settings from Bitrix Disk;
 - animation now uses the same emoji as the reaction badge;
 - default Disk folder for editor image uploads; per-account preferences preserved;
 - standard emoji for native chat reactions, dark reaction picker, and a brighter sent check;

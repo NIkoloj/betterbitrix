@@ -8,7 +8,7 @@ const {pathToFileURL}=require('node:url');
 const {render}=require('./build.cjs');
 const {integrated:renderIntegrated}=require('./integrated.cjs');
 
-const before=() => {
+const before=(klipy, shared) => {
   window.unsafeWindow={BX:{message:()=> '40'}};
   window.BX=window.unsafeWindow.BX;
   // Use the editor's existing in-memory draft fallback in this virtual-time file fixture.
@@ -25,17 +25,25 @@ const before=() => {
   window.GM_xmlhttpRequest=args=>{
     if(args.url.startsWith('https://portal.example/disk/downloadFile/')){
       diskCalls.push(args);
-      const timer=setTimeout(()=>args.onload({status:200,finalUrl:args.url,responseText:JSON.stringify({giphyApiKey:'mock-browser-disk-key-1234567'})}),10);
+      const timer=setTimeout(()=>args.onload({status:200,finalUrl:args.url,responseText:JSON.stringify({giphyApiKey:'mock-browser-disk-key-1234567',...(shared ? {klipyApiKey:'mock-klipy-shared-key'} : {})})}),10);
       return {abort:()=>clearTimeout(timer)};
     }
     calls.push(args);
+    if(klipy){
+      const page=new URL(args.url).searchParams.get("page");
+      const file={hd:{gif:{url:"https://static.klipy.com/media/xyz/full.gif"}},sm:{gif:{url:"https://static.klipy.com/media/xyz/200.gif"},jpg:{url:"https://static.klipy.com/media/xyz/200_s.jpg"}}};
+      const timer=setTimeout(()=>args.onload({status:200,response:{result:true,data:{data:[{slug:"one",title:"Demo GIF",type:"gif",file}],has_next:page==="1"}}}),10);
+      return {abort:()=>clearTimeout(timer)};
+    }
     const timer=setTimeout(()=>args.onload({status:200,response:{pagination:{total_count:1},data:[{id:'one',
       title:'Demo GIF & test', images:{fixed_width:{url:'https://media3.giphy.com/media/xyz/200.gif?cid=mock'},
         fixed_width_still:{url:'https://media3.giphy.com/media/xyz/200_s.gif?cid=mock'}, downsized:{url:'https://media3.giphy.com/media/xyz/full.gif?cid=mock'}}}]}}),10);
     return {abort:()=>clearTimeout(timer)};
   };
 };
-const run=async () => {
+const run=async (klipy, shared) => {
+  const cdn=klipy ? "https://static.klipy.com/" : "https://media3.giphy.com/";
+  const full=cdn+"media/xyz/full.gif"+(klipy?"":"?cid=mock");
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const assert=(cond,message)=>{if(!cond)throw Error(message);};
   const source=document.querySelector('textarea');
@@ -57,8 +65,17 @@ const run=async () => {
   assert(panel.matches(':popover-open') && calls.length===0,'popup appears without networking');
   assert(select('.panel').classList.contains('dark'),'dark theme follows portal');
   await wait(35);
+  if(shared){
+    assert(diskCalls.length===1 && !diskCalls[0].anonymous && diskCalls[0].url.endsWith('ts=bxviewerText') && !calls.length, 'only the exact Bitrix configuration request on first open');
+    assert(state.get('klipy-viewer-key:40')==='mock-klipy-shared-key' && !state.has('klipy-api-key') && !secret.value && !Object.values(localStorage).some(x=>x.includes('mock-klipy-shared-key')), 'selectively cache the KLIPY key in Tampermonkey');
+  } else if(klipy){
+    assert(!diskCalls.length && !calls.length && secret.getClientRects().length, "no automatic network or Disk request");
+    secret.value="mock-klipy-test-key";secret.form.requestSubmit();
+    assert(state.get("klipy-api-key")==="mock-klipy-test-key" && !secret.value && !Object.values(localStorage).some(x=>x.includes("mock-klipy-test-key")), "local masked GM credential");
+  } else {
   assert(diskCalls.length===1 && diskCalls[0].anonymous===false && diskCalls[0].url.endsWith('ts=bxviewerText'),'exact viewer URL requested with native access');
   assert(state.get('giphy-viewer-key:40')==='mock-browser-disk-key-1234567'&&!secret.value&&!Object.values(localStorage).some(x=>x.includes('mock-browser-disk-key')),'key in GM storage only');
+  }
   async function search(){
     button.click();
     if(!panel.matches(':popover-open'))button.click();
@@ -67,15 +84,26 @@ const run=async () => {
     q.form.requestSubmit();
     await wait(35);
     const tile=select('.tile');
-    assert(tile?.querySelector('img')?.src.includes('200_s.gif'),'result thumbnail');
+    assert(tile?.querySelector('img')?.src.includes(klipy?'200_s.jpg':'200_s.gif'),'result thumbnail');
     const req=calls.at(-1), url=new URL(req.url);
+    if(klipy){
+      assert(req.anonymous && url.origin==='https://api.klipy.com' && url.pathname==='/api/v1/'+(shared?'mock-klipy-shared-key':'mock-klipy-test-key')+'/gifs/search' && url.searchParams.get('locale')==='ru' && url.searchParams.get('q')==='кот' && /^bb-[a-f0-9-]{36}$/.test(url.searchParams.get('customer_id')) && diskCalls.length===(shared?1:0), 'only KLIPY receives localized search and a pseudonymous id');
+    } else {
     assert(url.searchParams.get('api_key')==='mock-browser-disk-key-1234567' && diskCalls.length===1,'subsequent opens use cached key');
     assert(req.anonymous && url.origin==='https://api.giphy.com' && url.searchParams.get('q')==='кот','only GIPHY receives search');
+    }
     return tile;
   }
-  (await search()).click();
+  let first=await search();
+  if(klipy){
+    const customer=new URL(calls.at(-1).url).searchParams.get("customer_id");
+    select(".more").click();await wait(35);
+    const next=new URL(calls.at(-1).url);
+    assert(next.searchParams.get("page")==="2" && next.searchParams.get("customer_id")===customer && select(".more").hidden,"paged search keeps a pseudonymous identifier");
+  }
+  first.click();
   await wait(170);
-  assert(sent.length===1 && sent[0]==='https://media3.giphy.com/media/xyz/full.gif?cid=mock','click sends one full-size GIF URL without icon markup');
+  assert(sent.length===1 && sent[0]===full,'click sends one full-size GIF URL without icon markup');
   delete row.dataset.dialogId;
   const activeChat=document.createElement('div');activeChat.className='bx-im-list-recent-item__wrap --selected';activeChat.dataset.dialogId='chat12';document.body.append(activeChat);
   (await search()).click();await wait(170);
@@ -86,7 +114,7 @@ const run=async () => {
   source.value='Не стирать';
   (await search()).click();
   await wait(20);
-  assert(sent.length===1 && source.value.startsWith('Не стирать\nhttps://media3.giphy.com/'),'draft preserved and never autosent');
+  assert(sent.length===1 && source.value.startsWith('Не стирать\n'+cdn),'draft preserved and never autosent');
   const stale=await search();
   row.dataset.dialogId='chat13';
   stale.click();
@@ -131,7 +159,7 @@ const run=async () => {
     editorPick.querySelector('.tile').click();
     await wait(40);
     assert(!editorPanel.matches(':popover-open') && editorDialog.open && sent.length===1 && source.value==='Черновик','editor GIF selection never sends a message or writes into native field');
-    assert(editorCanvas.querySelector('[data-images]')?.dataset.images==='https://media3.giphy.com/media/xyz/full.gif?cid=mock' && editorCanvas.textContent.includes('Черновик'),'GIF inserted as an animated media row and keeps the original draft');
+    assert(editorCanvas.querySelector('[data-images]')?.dataset.images===full && editorCanvas.textContent.includes('Черновик'),'GIF inserted as an animated media row and keeps the original draft');
     gifButton.click();
     assert(editorPanel.matches(':popover-open'),'editor GIF popup can reopen');
     document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
@@ -139,11 +167,11 @@ const run=async () => {
     editorCanvas.addEventListener('paste',e=>e.stopImmediatePropagation(),{capture:true,once:true});
     gifButton.click();search.value='кот';search.form.requestSubmit();await wait(40);
     editorPick.querySelector('.tile').click();await wait(40);
-    assert(editorCanvas.textContent.includes('https://media3.giphy.com/media/xyz/full.gif?cid=mock'),'plain URL fallback inserts an undoable draft edit if synthetic paste is blocked');
+    assert(editorCanvas.querySelectorAll('[data-images]').length===2 && editorCanvas.querySelector('[data-images] img')?.src===full,'both selections insert image rows, even when paste is blocked');
     editorRoot.querySelector('[data-action="source"]').click();
-    assert(editorRoot.querySelector('.source').value.split('\n').includes('https://media3.giphy.com/media/xyz/full.gif?cid=mock') && !editorRoot.querySelector('.source').value.includes('[icon='),'editor keeps the plain URL on its own line in outgoing markup');
+    assert(editorRoot.querySelector('.source').value.split('\n').includes(full) && !editorRoot.querySelector('.source').value.includes('[icon='),'editor keeps the plain URL on its own line in outgoing markup');
     editorRoot.querySelector('[data-action="apply"]').click();
-    assert(!editorDialog.open && sent.length===1 && source.value.split('\n').includes('https://media3.giphy.com/media/xyz/full.gif?cid=mock'),'editor handoff transfers GIF URL into native chat field without sending');
+    assert(!editorDialog.open && sent.length===1 && source.value.split('\n').includes(full),'editor handoff transfers GIF URL into native chat field without sending');
     source.value='';
   }
   const rich = document.createElement('div'); rich.className = 'bx-im-textarea__input'; rich.contentEditable = 'true';
@@ -152,23 +180,25 @@ const run=async () => {
   mounted.querySelector('.launch').click();
   const field = mounted.querySelector('input[type=search]'); field.value='кот'; field.form.requestSubmit();
   await wait(35); mounted.querySelector('.tile').click(); await wait(20);
-  assert(rich.querySelector('strong')?.textContent==='Существующий черновик' && rich.textContent.includes('https://media3.giphy.com/') && sent.length===1,'rich draft formatting survives without auto-send');
+  assert(rich.querySelector('strong')?.textContent==='Существующий черновик' && rich.textContent.includes(cdn) && sent.length===1,'rich draft formatting survives without auto-send');
 };
 async function main(){
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'bb-giphy-browser-'));
   const file=path.join(dir,'fixture.html');
   const release=process.argv.includes('--release');
+  const shared=release||process.argv.includes('--klipy-shared');
+  const klipy=shared||process.argv.includes('--klipy');
   const combined=process.argv.includes('--combined');
   const integrated=release || combined || process.argv.includes('--integrated');
   const stable=integrated ? (await fs.readFile(path.join(__dirname,release?'../../BetterBitrix.user.js':'../BetterBitrix.core.js'),'utf8')) : '';
-  const source=(release ? stable : combined ? renderIntegrated(stable) : stable+'\n'+render()).replace(/const ORIGIN = '[^']+';/,'const ORIGIN = location.origin;');
-  await fs.writeFile(file,'<!doctype html><meta charset="utf-8"><style>main{padding-top:310px}textarea{display:block}.bx-im-textarea__bottom{display:flex}</style><main data-dialog-id="chat12" data-betterbitrix-chat-theme="dark" class="bx-im-textarea__container"><textarea class="bx-im-textarea__input"></textarea><div class="bx-im-textarea__bottom"><div class="ui-icon-set --o-apps bx-im-textarea__icon">Apps</div><div class="--o-smile">Smile</div><button id="send" class="bx-im-elements-send-button" title="В текущий чат">Send</button></div></main><pre id="result">running</pre><script>('+before.toString()+')()</script><script>'+source.replace('origin:location.origin', "origin:'https://portal.example'")+'</script><script>('+run.toString()+')().then(()=>result.textContent="PASS GIPHY browser flow",error=>result.textContent="FAIL "+error.message)</script>');
+  const source=(release ? stable : klipy ? require('../klipy-preview/build.cjs').render({shared}) : combined ? renderIntegrated(stable) : stable+'\n'+render()).replace(/const ORIGIN = '[^']+';/,'const ORIGIN = location.origin;');
+  await fs.writeFile(file,'<!doctype html><meta charset="utf-8"><style>main{padding-top:310px}textarea{display:block}.bx-im-textarea__bottom{display:flex}</style><main data-dialog-id="chat12" data-betterbitrix-chat-theme="dark" class="bx-im-textarea__container"><textarea class="bx-im-textarea__input"></textarea><div class="bx-im-textarea__bottom"><div class="ui-icon-set --o-apps bx-im-textarea__icon">Apps</div><div class="--o-smile">Smile</div><button id="send" class="bx-im-elements-send-button" title="В текущий чат">Send</button></div></main><pre id="result">running</pre><script>('+before.toString()+')('+klipy+','+shared+')</script><script>'+source.replace('origin:location.origin', "origin:'https://portal.example'")+'</script><script>('+run.toString()+')('+klipy+','+shared+').then(()=>result.textContent="PASS GIPHY browser flow",error=>result.textContent="FAIL "+error.message)</script>');
   const browser=path.join(process.env['ProgramFiles(x86)'],'Microsoft/Edge/Application/msedge.exe');
   const {execFile}=require('node:child_process');
   const {promisify}=require('node:util');
-  const {stdout}=await promisify(execFile)(browser,['--headless=new','--disable-gpu','--disable-background-networking','--no-first-run','--disable-component-update','--host-resolver-rules=MAP *.giphy.com ~NOTFOUND','--allow-file-access-from-files','--disable-sync','--user-data-dir='+path.join(dir,'profile'),'--virtual-time-budget=4000','--dump-dom',pathToFileURL(file).href],{windowsHide:true,timeout:14000,maxBuffer:1200000});
+  const {stdout}=await promisify(execFile)(browser,['--headless=new','--disable-gpu','--disable-background-networking','--no-first-run','--disable-component-update','--host-resolver-rules=MAP *.giphy.com ~NOTFOUND, MAP *.klipy.com ~NOTFOUND','--allow-file-access-from-files','--disable-sync','--user-data-dir='+path.join(dir,'profile'),'--virtual-time-budget=4000','--dump-dom',pathToFileURL(file).href],{windowsHide:true,timeout:14000,maxBuffer:1200000});
   const result=/<pre id="result">([^<]+)<\/pre>/.exec(stdout)?.[1];
   assert.equal(result,'PASS GIPHY browser flow');
-  console.log(result+(release ? ' (release userscript)' : combined ? ' (single 2.6.1 test script)' : integrated ? ' (standalone add-on beside unmodified BetterBitrix)' : ' (standalone)'));
+  console.log((klipy ? 'PASS KLIPY browser flow' : result)+(klipy ? ' (single test userscript)' : release ? ' (release userscript)' : combined ? ' (single 2.6.1 test script)' : integrated ? ' (standalone add-on beside unmodified BetterBitrix)' : ' (standalone)'));
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

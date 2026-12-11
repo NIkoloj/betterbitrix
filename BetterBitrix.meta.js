@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterBitrix
 // @namespace    local.bitrix-eight-hours
-// @version      2.6.1
+// @version      2.6.2
 // @description  Рабочий таймер, созвоны, GIF и визуальный редактор сообщений Bitrix.
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @supportURL   https://github.com/NIkoloj/betterbitrix/issues
@@ -10,7 +10,7 @@
 // @match        https://b24.entgld.com/*
 // @run-at       document-start
 // @sandbox      raw
-// @connect      api.giphy.com
+// @connect      api.klipy.com
 // @connect      self
 // @grant        unsafeWindow
 // @grant        GM_getValue

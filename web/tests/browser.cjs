@@ -59,7 +59,7 @@ async function resultFromChromium(profile) {
 }
 
 async function main() {
-  const userscript = await fs.readFile(path.join(__dirname, '../../BetterBitrix.user.js'), 'utf8');
+  const userscript = process.argv.includes('--klipy') ? require('../klipy-preview/build.cjs').render() : await fs.readFile(path.join(__dirname, '../../BetterBitrix.user.js'), 'utf8');
   const portable = await fs.readFile(path.join(__dirname, '../../windows/extension/runtime.js'), 'utf8');
   const fixture = await fs.readFile(path.join(__dirname, 'fixture.html'), 'utf8');
   const html = fixture.replace('<meta charset="utf-8">',

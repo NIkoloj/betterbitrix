@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BetterBitrix
 // @namespace    local.bitrix-eight-hours
-// @version      2.6.1
+// @version      2.6.2
 // @description  Рабочий таймер, созвоны, GIF и визуальный редактор сообщений Bitrix.
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @supportURL   https://github.com/NIkoloj/betterbitrix/issues
@@ -10,7 +10,7 @@
 // @match        https://b24.entgld.com/*
 // @run-at       document-start
 // @sandbox      raw
-// @connect      api.giphy.com
+// @connect      api.klipy.com
 // @connect      self
 // @grant        unsafeWindow
 // @grant        GM_getValue
@@ -5879,6 +5879,17 @@
       canvas.addEventListener('click', event => {
         if (event.target.closest('a') && !event.target.closest('[data-images]')) event.preventDefault();
       });
+      // The GIF picker passes a direct media URL, not a synthetic clipboard paste.
+      canvas.addEventListener('betterbitrix:insert-gif', event => {
+        if (!state || !dialog.open || canvas.hidden || typeof event.detail !== 'string') return;
+        const url = core.safeUrl(event.detail, origin);
+        if (!url) return;
+        const parsed = new URL(url);
+        if (parsed.protocol !== 'https:' || parsed.port || !/.gif$/i.test(parsed.pathname) ||
+            !/^(?:static[12]?.klipy.com|(?:mediad*|i).giphy.com)$/i.test(parsed.hostname)) return;
+        rememberSelection();
+        if (addPictures([{ url }], null)) event.preventDefault();
+      });
       canvas.addEventListener('paste', event => {
         event.preventDefault();
         const transfer = event.clipboardData;
@@ -6267,46 +6278,51 @@
 })();
 
   const GIF_PICKER_CSS = ":host{display:inline-flex!important;align-items:center;color:#8f9aa4;vertical-align:middle}\n:host([data-betterbitrix-editor-gif]){display:contents!important}\nbutton,input{font:inherit}button{cursor:pointer}button:disabled{cursor:default}\n.launch{width:26px;height:26px;display:grid;place-items:center;border:0;border-radius:6px;color:inherit;background:transparent;padding:0}\n.launch svg{width:24px;height:24px;display:block}.launch:hover,.launch[aria-expanded=true]{background:#8c9aaa25;color:var(--bb-chat-link,#3286bf)}\n.launch:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #53a9ec;outline-offset:2px}\n.panel{box-sizing:border-box;position:fixed;inset:auto;margin:0;width:min(342px,calc(100vw - 16px));max-height:var(--gif-height,75vh);overflow:auto;padding:12px;border:1px solid #dce5ed;border-radius:14px;background:#fff;color:#203245;box-shadow:0 12px 30px #15283d40;font:13px/1.35 system-ui,sans-serif}\n.panel.dark{color-scheme:dark;background:var(--bb-chat-panel,#1a2836);border-color:#3a4b60;color:#eef6ff;box-shadow:0 12px 30px #06101a70}\n.panel[hidden]{display:none}\nheader,form,footer{display:flex;align-items:center;gap:7px}header{justify-content:space-between;margin-bottom:8px}header strong{font-size:15px}\nfooter{justify-content:space-between;margin-top:8px}footer a{color:inherit;font-weight:650}footer img{width:85px;height:auto;display:block}\nform input{box-sizing:border-box;width:100%;min-width:0;padding:7px 9px;border:1px solid #9aa8b286;border-radius:7px;color:inherit;background:transparent}\n.action{padding:7px 9px;border:0;border-radius:7px;white-space:nowrap;color:#fff;background:#176ab0}.action.secondary{background:#8999a326;color:inherit}.action:disabled{opacity:.55}\n.status{margin:8px 0;min-height:17px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}\n.tile{border:0;border-radius:7px;background:#8399ad25;display:grid;place-items:center;aspect-ratio:1.3;min-width:0;overflow:hidden;padding:0}.tile img{width:100%;height:100%;min-height:0;object-fit:contain}\n.config{margin:7px 0;color:inherit}.config p{margin:5px 0 7px}.more[hidden],.config[hidden],form[hidden],.grid[hidden]{display:none}\n.notice{position:fixed;right:16px;bottom:76px;z-index:2147483640;padding:8px 11px;background:#223447;color:#fff;border-radius:7px;box-shadow:0 4px 16px #0005;font:13px system-ui}.notice[hidden]{display:none}\n.config-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}";
-  const GIF_ATTRIBUTION = {"light":"data:image/png;base64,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","dark":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAbCAYAAACKlipAAAAACXBIWXMAAAsTAAALEwEAmpwYAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAABNBJREFUeNrsWj1sHEUUnkNO2KCgW0QKhwKuQaTjACG786a7jhM1UjYUdgemo8ulgo4ruaRZSwilvHTuvNeFBjZUV55TJCdAMJaAnMzPsuN8Qx6Pt7uT9Z7vLPlJz7vz9+bN+589N9I0VWewPNCQFXKrnf3xnalMfruoPhv/ilaiBgPtsMoX9piw8Tbe9RHdJ9DKcJbhFO1VtDUZt2s4fY25qzn7+jlrFOun+1vwBLp0P86zh/aMLljJEVY/ww1nhRz+TVtXM4wdVhlhB6xvnOEdjHXZ2HqGEfqNcD7HYUIc/EscNISAJwL9GP0h65+CdjtnjRL6J1ijiJBD4ZxfZ/g+katH5vX55JUl8NJdCNQI+kqGr+N9BuUYYXUgrA48JUBbE8ukHpUQi94llqmF/g7WU+uOmJW32Zp18NomnqvI3gnGDL4CpXaAPni+w70jVyHZiosH2fOSUvd/VGq7VKTfarPxF2jtqa0t87yZha6eg0KmQA2hvEwOb0PJEKHIx+ECCEQzD2oRT1snnjgjwnIJpwEzGMrrBM9PwQNXiOXThtZ7eF4hih0DlZNCMmUc5YOfjpjfLA8/e1vH8ZBQUE4RaAiF5hIPB/YhoJnDvh1h31YNHm/5s3nCAz/GqLbJu3JWSE0QZp4SIMkXeVlCkl+CA1iBaRJWfOIxCYTnwQJ9YtVjgf6UJGOPWP4qrPYeU2LMEjjNE4p437hAIR7mBVCAJsqfLUIhrwHLIGHVlbWgruA9u4Igxjh8gLXjAk+YEGFPsfcq9tI5XhsX0EpyipU2488Z6lKIOcyIdtz+/u03fni8cuHF841LHxUrYpozNkUYsvTHxLJmqKrs+wyJeFagaEXK44hYakTKUmmNFkpyqeydsmJAmheVhVPxHtJQt2KUvaNUbQZVNPTBq4NfDv545DfPXdZfPdh66ezKd7IeUgfYu4e9lNrL4DCnkmkxK04IHb/Em/NCjS/ktrzqi+YyP+fuUkRfnmc8hKNKB3GGqXlK4y44eCeNM0zNs2RuK0MzpwhizLNresK4HSujZUBnuM344OsCgddUmNPP6edn1AU8/4vPLYFXJA5fBTbYZe+40MS9KaqBlrlr7bO+iPEaYU9ysxBv9QtViI9w1BTGRkLftuOl7lngmhCGqhQ0oVBh2lK/KxhcTygeFq6QUCiLPzmqKZ4IqYHvYsb6rh/DmndA5yroHLDxbg1nMbngLuu7gQgQCcbWX8akzq3qpsBoXMPtecKSpxHSx6xd13kmzOO/+/9HEDlULYOHvMnaQ1LJpDnYO0H+9oT9nzV0KddQtYxlbzInugFRZAt5o6xErQpDhKSNnLzYP033EH8OSdtWaEVVXFTzfiGMy6mqWiaFHDCmuxBOggRMQ8e84HpBCNkRxm445qyI5amoLFQtg0JMqHiPtPvq6Y878ZwNYUj2K/KcuIJClODpzp6/SIX0mUKaEMAQ1tSu4Y5gq7eeOiUgK+Thu4fqr3P76s/nvcbP1Q6z9qHyXvhd7V94rA438z1khyXZppB0K1naaQVZIY/eOq+e/p6xVoXwN2v/ialld5FrDiRHc0jAp0QhJ39BjPCpIRA+pdxFGItY4hzllMyJkGSrlN3a4ZOOLkjsowo85P1f1hksCs4UsmTwjwADAPfqw1QnSLBaAAAAAElFTkSuQmCC"};
 (() => {
   'use strict';
-  function mediaUrl(raw) {
+  function mediaUrl(raw, image = false) {
     try {
       if (typeof raw !== 'string' || /[\s\[\]\\]/.test(raw)) return null;
       const u = new URL(raw);
-      return u.protocol === 'https:' && !u.username && !u.password && !u.port &&
-        /^(?:media\d*|i)\.giphy\.com$/.test(u.hostname) && /\.gif$/i.test(u.pathname) && !u.hash ? u.href : null;
+      return u.protocol === 'https:' && !u.username && !u.password && !u.port && !u.search && !u.hash &&
+        /^static[12]?\.klipy\.com$/.test(u.hostname) &&
+        (image ? /\.(?:gif|webp|jpe?g|png)$/i : /\.gif$/i).test(u.pathname) ? u.href : null;
     } catch { return null; }
   }
-  const cleanKey = raw => /^[A-Za-z0-9_-]{16,128}$/.test(String(raw ?? '').trim()) ? String(raw).trim() : '';
-  function searchUrl(query, key, offset) {
-    if (!cleanKey(key) || !query.trim() || query.trim().length > 50) throw Error('Проверьте запрос и ключ GIPHY.');
-    const url = new URL('https://api.giphy.com/v1/gifs/search');
-    url.search = new URLSearchParams({ api_key: cleanKey(key), q: query.trim(), limit: '18',
-      offset: String(Math.max(0, Math.min(499, Math.floor(offset) || 0))), rating: 'g' });
+  const cleanKey = raw => /^[A-Za-z0-9_~-]{8,128}$/.test(String(raw ?? '').trim()) ? String(raw).trim() : '';
+  function searchUrl(query, key, page, customerId) {
+    if (!cleanKey(key) || !query.trim() || query.trim().length > 50 || !/^bb-[a-f0-9-]{36}$/i.test(customerId)) throw Error('Invalid search');
+    const url = new URL('https://api.klipy.com/api/v1/' + cleanKey(key) + '/gifs/search');
+    url.search = new URLSearchParams({q:query.trim(), page:String(Math.max(1,Math.min(28,page||1))), per_page:'18',
+      customer_id:customerId, locale:/[а-яё]/iu.test(query)?'ru':'us', content_filter:'high', format_filter:'gif,jpg'});
     return url.href;
   }
-  function parse(payload) {
-    const seen = new Set();
-    return (Array.isArray(payload?.data) ? payload.data : []).slice(0, 18).flatMap(gif => {
-      const images = gif?.images;
-      const still = mediaUrl(images?.fixed_width_still?.url);
-      const full = mediaUrl(images?.downsized?.url) ?? mediaUrl(images?.fixed_width?.url) ?? mediaUrl(images?.original?.url);
-      const preview = mediaUrl(images?.fixed_width?.url) ?? full;
-      const key = typeof gif?.id === 'string' ? gif.id : full;
-      if (!full || seen.has(key)) return [];
-      seen.add(key);
-      return [{ still: still ?? preview, preview, full, title: typeof gif.title === 'string' && gif.title.trim() ? gif.title.slice(0, 140) : 'GIF' }];
+  function parse(response) {
+    const results=response?.data?.data;
+    if(response?.result!==true || !Array.isArray(results)) return null;
+    const seen=new Set();
+    const gifs=results.slice(0,18).flatMap(item=>{
+      if(!item || (item.type && item.type!=='gif')) return [];
+      const file=item.file;
+      const pick=(size,format)=>{const entry=file?.[size]?.[format]??file?.[format];return mediaUrl(typeof entry==='string'?entry:entry?.url,format!=='gif');};
+      const full=pick('hd','gif')??pick('md','gif')??pick('sm','gif')??pick('xs','gif');
+      const id=item.slug||full;
+      if (!full || seen.has(id)) return [];
+      seen.add(id);
+      const preview=pick('sm','gif')??pick('xs','gif')??full;
+      const still=pick('sm','jpg')??pick('xs','jpg')??pick('md','jpg')??preview;
+      return [{full,preview,still,title:typeof item.title==='string' && item.title.trim()?item.title.slice(0,140):'GIF'}];
     });
+    return {gifs,hasMore:response.data.has_next===true};
   }
-  const messageUrl = url => {
-    const valid = mediaUrl(url);
-    if (!valid) throw Error('Некорректный адрес GIF.');
-    return valid;
-  };
-  const api = { mediaUrl, cleanKey, searchUrl, parse, messageUrl };
-  if (typeof module === 'object' && module.exports) module.exports = api;
-  else editorModules.giphy = api;
+  function messageUrl(raw) {
+    const url=mediaUrl(raw);
+    if(!url) throw Error('Invalid GIF');
+    return url;
+  }
+  const api={cleanKey,searchUrl,mediaUrl,messageUrl,parse};
+  if(typeof module==='object' && module.exports) module.exports=api;
+  if(typeof editorModules==='object') editorModules.klipy=api;
 })();
 
 (() => {
@@ -6339,8 +6355,8 @@
               if(text.startsWith('<')){finish('HTTP 200, но Диск вернул HTML вместо JSON.');return;}
               let json;
               try {json=JSON.parse(text);} catch {finish('HTTP 200, но содержимое не распознано как JSON.');return;}
-              const key=cleanKey(json?.giphyApiKey);
-              if(!key){finish('JSON прочитан, но отсутствует корректное поле giphyApiKey.');return;}
+              const key=cleanKey(json?.klipyApiKey);
+              if(!key){finish('JSON прочитан, но отсутствует корректное поле klipyApiKey.');return;}
               finish('',key);
             } catch {finish('Не удалось распознать ответ Диска.');}
           },
@@ -6358,8 +6374,8 @@
   'use strict';
   if (typeof GM_xmlhttpRequest!=='function' || typeof GM_getValue!=='function' ||
     typeof GM_setValue!=='function' || typeof GM_deleteValue!=='function') return;
-  const page = typeof unsafeWindow === 'object' ? unsafeWindow : window, { composer, giphy } = editorModules;
-  const KEY = 'giphy-api-key';
+  const page = typeof unsafeWindow === 'object' ? unsafeWindow : window, { composer, klipy } = editorModules;
+  const KEY = 'klipy-api-key';
   const attempts = new Set();
   const APPS = '.ui-icon-set.--o-apps.bx-im-textarea__icon';
   const ROW = '.bx-im-textarea__bottom';
@@ -6384,7 +6400,6 @@
     const above = m.editorSelect ? innerHeight - rect.bottom < 210 && rect.top > innerHeight - rect.bottom : rect.top >= innerHeight - rect.bottom;
     m.panel.classList.toggle('dark', Boolean(m.slot.closest('[data-betterbitrix-chat-theme="dark"]') ||
       document.querySelector('[data-betterbitrix-chat-theme="dark"]')));
-    m.attribution.src = GIF_ATTRIBUTION[m.panel.classList.contains('dark') ? 'dark' : 'light'];
     m.panel.style.setProperty('--gif-height', Math.max(100, Math.min(475, above ? rect.top - 14 : innerHeight - rect.bottom - 14)) + 'px');
     m.panel.style.top = above ? 'auto' : rect.bottom + 7 + 'px';
     m.panel.style.bottom = above ? innerHeight - rect.top + 7 + 'px' : 'auto';
@@ -6409,11 +6424,11 @@
     const id = String(composer.account(page) ?? fallback() ?? '');
     return /^[1-9]\d{0,14}$/.test(id) ? id : '';
   }
-  const diskStore = id => 'giphy-viewer-key:' + id;
+  const diskStore = id => 'klipy-viewer-key:' + id;
   function key() {
     try {
       const id=diskAccount();
-      return giphy.cleanKey(id&&GM_getValue(diskStore(id),'')) || giphy.cleanKey(GM_getValue(KEY,''));
+      return klipy.cleanKey(id&&GM_getValue(diskStore(id),'')) || klipy.cleanKey(GM_getValue(KEY,''));
     } catch {return '';}
   }
   async function loadDisk(m, userInitiated) {
@@ -6425,7 +6440,7 @@
     const generation=m.generation;
     m.status.textContent='Читаю файл с Диска через Tampermonkey…';
     try {
-      const value=await editorModules.viewerKey.load({origin:location.origin,request:GM_xmlhttpRequest,cleanKey:giphy.cleanKey});
+      const value=await editorModules.viewerKey.load({origin:location.origin,request:GM_xmlhttpRequest,cleanKey:klipy.cleanKey});
       if(diskAccount()!==id) return;
       try {GM_setValue(diskStore(id),value);} catch {throw Error('Не удалось сохранить общий ключ в Tampermonkey.');}
       if(active!==m || generation!==m.generation)return;
@@ -6506,7 +6521,7 @@
   }
   function send(m, gif) {
     if (active !== m || m.sending) return;
-    if (m.editorSelect) { close(m); m.editorSelect(giphy.messageUrl(gif.full)); return; }
+    if (m.editorSelect) { close(m); m.editorSelect(klipy.messageUrl(gif.full)); return; }
     const {native,dialog,pageUrl,selected,header,user,launchGeneration}=m;
     const matches=(now,was)=>!was || now?.node===was.node && now.signature===was.signature;
     const same=()=>{
@@ -6518,7 +6533,7 @@
     if (!same()) { m.status.textContent = 'Чат изменился. Откройте GIF заново в нужном чате.'; return; }
     const base = composer.draftText(native);
     if (typeof base !== 'string') { m.status.textContent = 'Не удалось прочитать поле чата.'; return; }
-    const message = giphy.messageUrl(gif.full);
+    const message = klipy.messageUrl(gif.full);
     const text = (base ? base + '\n' : '') + message;
     m.sending = true;
     const finish = message => {
@@ -6566,11 +6581,12 @@
     };
     setTimeout(() => trySend(6), 0);
   }
+  function customer(){const id=GM_getValue('klipy-local-customer','');if(/^bb-[a-f0-9-]{36}$/i.test(id))return id;const value='bb-'+crypto.randomUUID();GM_setValue('klipy-local-customer',value);return value;}
   function search(m, query, append = false) {
     if (!query.trim() || !key() || (append && !m.hasMore)) return;
     stop(m);
     const token = m.generation;
-    const offset = append ? m.order : 0;
+    const offset = append ? m.order : 1;
     m.query = query;
     if (!append) m.grid.replaceChildren();
     m.more.hidden = true;
@@ -6583,17 +6599,18 @@
       return true;
     }
     let url;
-    try { url = giphy.searchUrl(query, key(), offset); }
-    catch { done('Проверьте запрос и ключ GIPHY.'); return; }
+    try { url = klipy.searchUrl(query, key(), offset, customer()); }
+    catch { done('Проверьте запрос и ключ KLIPY.'); return; }
     try {
       m.req = GM_xmlhttpRequest({
         method: 'GET', url, anonymous: true, timeout: 10000, responseType: 'json', redirect: 'error',
         onload(res) {
           if (active !== m || token !== m.generation) return;
-          if (res.status === 401 || res.status === 403) { done('GIPHY не принял ключ. Его можно заменить через ⚙.'); return; }
-          if (res.status === 429) { done('Достигнут лимит GIPHY. Попробуйте позже.'); return; }
-          if (res.status !== 200 || !Array.isArray(res.response?.data)) { done('GIPHY не ответил на запрос.'); return; }
-          const results = giphy.parse(res.response);
+          if (res.status === 401 || res.status === 403) { done('KLIPY не принял ключ. Его можно заменить через ⚙.'); return; }
+          if (res.status === 429) { done('Достигнут лимит KLIPY. Попробуйте позже.'); return; }
+          const data = res.status === 200 && klipy.parse(res.response);
+          if (!data) { done('KLIPY не вернул GIF (HTTP '+ Number(res.status||0) +').'); return; }
+          const results = data.gifs;
           for (const gif of results) {
             const tile = button('', 'tile');
             tile.title = gif.title;
@@ -6611,15 +6628,15 @@
             tile.addEventListener('click', () => send(m, gif));
             m.grid.append(tile);
           }
-          m.order = offset + res.response.data.length;
-          m.hasMore = results.length > 0 && m.order <= 499 && m.order < Number(res.response.pagination?.total_count);
+          m.order = offset + 1;
+          m.hasMore = m.order <= 28 && data.hasMore;
           m.more.hidden = !m.hasMore;
           done(m.grid.childElementCount ? '' : 'Ничего не найдено.');
         },
-        onerror: () => done('Не удалось подключиться к GIPHY.'),
-        ontimeout: () => done('GIPHY не ответил вовремя.'),
+        onerror: () => done('Не удалось подключиться к KLIPY.'),
+        ontimeout: () => done('KLIPY не ответил вовремя.'),
       });
-    } catch { done('Не удалось запустить запрос к GIPHY.'); }
+    } catch { done('Не удалось запустить запрос к KLIPY.'); }
   }
   function mount(slot, row, editorSelect = null) {
     const host = el('div');
@@ -6641,18 +6658,18 @@
     panel.setAttribute('aria-label','Поиск GIF');
     const header = el('header');
     const prefs = button('⚙', 'action secondary');
-    prefs.setAttribute('aria-label','Настройки GIPHY');
-    header.append(el('strong','GIF'), prefs);
+    prefs.setAttribute('aria-label','Настройки KLIPY');
+    header.append(el('strong','GIF · KLIPY'), prefs);
     const searchForm = el('form');
     const input = el('input');
-    input.type='search'; input.placeholder='Найти GIF'; input.maxLength=50;
+    input.type='search'; input.placeholder='Search KLIPY'; input.maxLength=50;
     input.setAttribute('aria-label','Поиск GIF');
     searchForm.append(input, button('Найти','action','submit'));
     const config = el('div', '', 'config');
     const keyForm = el('form');
     const secret = el('input');
-    secret.type='password'; secret.placeholder='Ключ GIPHY'; secret.maxLength=128; secret.autocomplete='off';
-    secret.setAttribute('aria-label','Ключ GIPHY');
+    secret.type='password'; secret.placeholder='Ключ KLIPY'; secret.maxLength=128; secret.autocomplete='off';
+    secret.setAttribute('aria-label','Ключ KLIPY');
     keyForm.append(secret,button('Сохранить','action','submit'));
     const erase = button('Удалить ключ','action secondary');
     const diskButton=button('Обновить ключ с Диска','action secondary');
@@ -6662,20 +6679,16 @@
     status.setAttribute('role','status');
     const grid = el('div','','grid');
     const footer=el('footer');
-    const provider=el('a','Powered by GIPHY');
-    provider.href='https://giphy.com/'; provider.target='_blank'; provider.rel='noopener noreferrer';
+    const provider=el('a','Powered by KLIPY');
+    provider.href='https://klipy.com/'; provider.target='_blank'; provider.rel='noopener noreferrer';
     const more=button('Ещё','action secondary more');
-    const attribution = el('img');
-    attribution.alt = 'Powered by GIPHY';
-    attribution.src = GIF_ATTRIBUTION.light;
-    provider.replaceChildren(attribution);
     footer.append(provider,more);
     panel.append(header,searchForm,config,status,grid,footer);
     const notice=el('span','','notice'); notice.hidden=true; notice.setAttribute('role','status');
     root.append(style);
     if (!editorSelect) root.append(launch);
     root.append(panel,notice);
-    const m={host,slot,row,launch,panel,editorSelect,config,searchForm,input,secret,erase,diskButton,status,grid,more,notice,attribution,generation:0};
+    const m={host,slot,row,launch,panel,editorSelect,config,searchForm,input,secret,erase,diskButton,status,grid,more,notice,generation:0};
     if (!editorSelect) launch.addEventListener('click', e => { e.stopPropagation(); open(m); });
     panel.addEventListener('pointerdown', e => e.stopPropagation());
     panel.addEventListener('click', e => e.stopPropagation());
@@ -6685,7 +6698,7 @@
     });
     keyForm.addEventListener('submit', e => {
       e.preventDefault();
-      const value=giphy.cleanKey(secret.value);
+      const value=klipy.cleanKey(secret.value);
       if (!value) {m.status.textContent='Проверьте формат ключа.'; return;}
       try {GM_setValue(KEY,value);} catch {m.status.textContent='Tampermonkey не сохранил ключ.';return;}
       m.status.textContent='Ключ сохранён. Теперь можно искать GIF.';
@@ -6749,18 +6762,11 @@
   const picker=editorModules.gifPicker;
   if (!picker) return;
   function insertUrl(canvas,url) {
-    const sameUrlCount=()=>[...canvas.querySelectorAll('[data-images]')].filter(row=>row.dataset.images===url).length +
-      (canvas.textContent.split(url).length-1);
-    const before=sameUrlCount();
     const page=typeof unsafeWindow==='object' && unsafeWindow?.location?.origin===location.origin ? unsafeWindow : canvas.ownerDocument.defaultView;
     try {
-      const data=new page.DataTransfer();data.setData('text/plain',url);
-      const event=new page.ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true,composed:false});
-      canvas.dispatchEvent(event);
-    } catch { /* The editor may not accept a ClipboardEvent from another realm. */ }
-    if(sameUrlCount()>before)return true;
-    // In browsers that reject a synthetic paste, use an ordinary, undoable text edit.
-    return canvas.ownerDocument.execCommand('insertText',false,(canvas.textContent ? '\n' : '')+url+'\n') && sameUrlCount()>before;
+      const event=new page.CustomEvent('betterbitrix:insert-gif',{detail:url,cancelable:true});
+      return !canvas.dispatchEvent(event);
+    } catch {return false;}
   }
   const seen=new WeakSet();
   const findRange=(root,canvas) => {
@@ -6792,7 +6798,7 @@
     before.after(launch);
     let anchor, generation=0, opened=0;
     const menu=picker.attach(launch,url=>{
-      if (!host.isConnected || !dialog.open || canvas.hidden || opened!==generation || !editorModules.giphy.mediaUrl(url)) return;
+      if (!host.isConnected || !dialog.open || canvas.hidden || opened!==generation || !editorModules.klipy.mediaUrl(url)) return;
       canvas.focus();
       const selection=root.getSelection?.() ?? document.getSelection();
       if (!selection) return;

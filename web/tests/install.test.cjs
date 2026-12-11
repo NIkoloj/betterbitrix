@@ -7,7 +7,7 @@ const { execFileSync } = require('node:child_process');
 const { test } = require('node:test');
 
 const root = path.join(__dirname, '../..');
-const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
 const userscript = read('BetterBitrix.user.js');
 const header = userscript.match(/^\/\/ ==UserScript==[\s\S]*?^\/\/ ==\/UserScript==/m)?.[0];
 
@@ -17,7 +17,7 @@ test('one install button and update metadata deliver the bundled editor as Bette
   assert.match(header, /^\/\/ @namespace\s+local\.bitrix-eight-hours$/m);
   assert.match(header, /^\/\/ @sandbox\s+raw$/m);
   assert.deepEqual([...header.matchAll(/^\/\/ @grant\s+(\S+)/gm)].map(match=>match[1]), ['unsafeWindow','GM_getValue','GM_setValue','GM_deleteValue','GM_xmlhttpRequest']);
-  assert.deepEqual([...header.matchAll(/^\/\/ @connect\s+(\S+)/gm)].map(match=>match[1]), ['api.giphy.com','self']);
+  assert.deepEqual([...header.matchAll(/^\/\/ @connect\s+(\S+)/gm)].map(match=>match[1]), ['api.klipy.com','self']);
   assert.match(header, /@downloadURL\s+https:\/\/nikoloj\.github\.io\/betterbitrix\/BetterBitrix\.user\.js/);
   assert.doesNotMatch(header, /@require|@resource/);
 

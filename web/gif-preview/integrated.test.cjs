@@ -16,9 +16,12 @@ test('2.6.1 test can be installed once and the stable implementation is byte-pre
   assert.doesNotThrow(()=>new Function(built));
 });
 
-test('the released userscript changes only the tested metadata',()=>{
+test('the released userscript changes only the tested KLIPY metadata',()=>{
+  const {render}=require('../klipy-preview/build.cjs');
   const read=name=>fs.readFileSync(path.join(__dirname,'../../',name),'utf8').replace(/\r\n/g,'\n');
   const actual=read('BetterBitrix.user.js');
-  assert.equal(actual,integrated(read('web/BetterBitrix.core.js'),read('BetterBitrix.meta.js')));
-  assert.equal(stableBody(actual),stableBody(integrated()));
+  const opts={shared:true,source:read('web/BetterBitrix.core.js')};
+  assert.equal(actual,render({...opts,releaseHeader:read('BetterBitrix.meta.js')}));
+  assert.equal(stableBody(actual),stableBody(render(opts)));
+  assert.doesNotMatch(actual,/api\.giphy\.com|giphyApiKey/);
 });
