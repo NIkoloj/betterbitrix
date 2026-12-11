@@ -188,6 +188,7 @@
     link:'<path d="M10 13.9a3.4 3.4 0 0 0 4.8 0l3.6-3.6a3.4 3.4 0 0 0-4.8-4.8l-1.6 1.6m2 3a3.4 3.4 0 0 0-4.8 0l-3.6 3.6a3.4 3.4 0 0 0 4.8 4.8l1.6-1.6"/>',
     media:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m4 17 5-5 3 3 3-4 5 6"/>',
     mention:'<circle cx="11" cy="11.5" r="3.1"/><path d="M14.2 8.4v5a2 2 0 0 0 4 0v-2a7 7 0 1 0-2.9 5.5"/>',
+    gif:'<rect x="2.1" y="4.3" width="19.8" height="15.4" rx="4"/><path d="M8.8 9.5h-2v5h2v-2H8m3.3-3v5m2.8 0v-5h3.1m-3.1 2.4h2.3"/>',
     'work-emoji':'<circle cx="12" cy="12" r="8"/><path d="M8.5 13.5c1.8 2.5 5.2 2.5 7 0M9 10h.1m5.8 0h.1"/>',
     quote:'<path d="M6 9h4v4H6zm8 0h4v4h-4zM10 13c0 2-1 3-2.5 4M18 13c0 2-1 3-2.5 4"/>',
     bullet:'<path d="M9 6h11M9 12h11M9 18h11M4 6h.1M4 12h.1M4 18h.1"/>',
@@ -225,8 +226,19 @@
     ...styles.map(([glyph,action,label])=>makeQuick(action,label,glyph)),
     quickColor,makeQuick('bullet','Маркированный список'),makeQuick('number','Нумерованный список'),
     makeQuick('quote','Цитата'),makeQuick('separator','Разделитель'));
+  const gifButton = editorModules.gifPicker ? makeQuick('gif','Найти GIF') : null;
+  if (gifButton) {gifButton.setAttribute('aria-haspopup','dialog');gifButton.setAttribute('aria-expanded','false');}
+  let gifDraft, gifMenu;
   const insertTools = quickGroup('Вставка',makeQuick('link','Ссылка'),makeQuick('media','Изображения'),
-    makeQuick('mention','Упомянуть сотрудника'),makeQuick('work-emoji','Рабочие эмодзи'));
+    makeQuick('mention','Упомянуть сотрудника'),makeQuick('work-emoji','Рабочие эмодзи'),...(gifButton ? [gifButton] : []));
+  if (gifButton) gifMenu = editorModules.gifPicker.attach(gifButton, url=>{
+    if (gifDraft!==state || !validTemplateSession()) {if(state) say('Диалог изменился. Откройте редактор снова.',true);return;}
+    state.history.stopGrouping();
+    const inserted = addPictures([{url}], null);
+    state.history.stopGrouping();
+    if (inserted) say('GIF добавлена в черновик.');
+    else say('Не удалось вставить GIF в черновик.',true);
+  });
   quickBar.append(historyTools,textTools,insertTools,quickGroup('Другие действия',commandsToggle));
   historyTools.firstElementChild.tabIndex = 0;
   for (const control of [...quickBar.querySelectorAll('button,select')].slice(1)) control.tabIndex = -1;
@@ -1090,6 +1102,7 @@
     const text = value();
     state.history.stopGrouping();
     state.mode = name;
+    gifMenu?.close();
     closeTemplatePanel();
     closeMention();
     closeWork();
@@ -1327,6 +1340,8 @@
     closeTemplatePanel();
     closeMention();
     closeWork();
+    gifMenu?.close();
+    gifDraft = null;
     state = null;
     draftPicker.open = false;
     dialog.close();
@@ -1922,6 +1937,12 @@
         if (state.transferring) break;
         if (['bullet','number','separator'].includes(tool)) lineAction(tool);
         else if (tool === 'mention') void openMention(null, control);
+        else if (tool === 'gif' && gifMenu && validTemplateSession()) {
+          rememberSelection();
+          closeCommands();closeMention();closeWork();closeUrl();
+          paletteBar.hidden=true;colorToggle.setAttribute('aria-expanded','false');
+          gifDraft=state;gifMenu.toggle();
+        }
         else {
           const target = [...toolbar.querySelectorAll('button'), ...commandControls.querySelectorAll('button')]
             .find(node=>node.dataset.action===tool);
@@ -2188,7 +2209,8 @@
   }
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
-    if (!commandPanel.hidden) {
+    if (gifMenu?.isOpen()) {gifMenu.close();gifButton.focus();}
+    else if (!commandPanel.hidden) {
       closeCommands(true);
     } else if (mentionPicker) {
       closeMention(true);

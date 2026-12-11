@@ -1,4 +1,5 @@
 :host{display:inline-flex!important;align-items:center;color:#8f9aa4;vertical-align:middle}
+:host([data-betterbitrix-editor-gif]){display:contents!important}
 button,input{font:inherit}button{cursor:pointer}button:disabled{cursor:default}
 .launch{width:26px;height:26px;display:grid;place-items:center;border:0;border-radius:6px;color:inherit;background:transparent;padding:0}
 .launch svg{width:24px;height:24px;display:block}.launch:hover,.launch[aria-expanded=true]{background:#8c9aaa25;color:var(--bb-chat-link,#3286bf)}

@@ -29,7 +29,7 @@ const editor = [
   '        typeof CSSStyleSheet === \'undefined\' || typeof CSSStyleSheet.prototype.replaceSync !== \'function\') return;',
   '    const editorModules = {};',
   '',
-  ...[...modules, renderPicker()].map(module => module.split('\n').map(line => line && '    ' + line).join('\n') + '\n'),
+  ...[...modules.slice(0,-1), renderPicker(), modules.at(-1)].map(module => module.split('\n').map(line => line && '    ' + line).join('\n') + '\n'),
   '  }',
   '',
   '  if (document.body) startChatEditor();',

@@ -10,6 +10,8 @@ const {render}=require('./build.cjs');
 const before=() => {
   window.unsafeWindow={BX:{message:()=> '40'}};
   window.BX=window.unsafeWindow.BX;
+  // Use the editor's existing in-memory draft fallback in this virtual-time file fixture.
+  window.indexedDB.open=()=>{throw Error('fixture storage disabled');};
   const root=Element.prototype.attachShadow;
   window.roots=new WeakMap();
   Element.prototype.attachShadow=function(options){const item=root.call(this,options);roots.set(this,item);return item;};
@@ -91,6 +93,47 @@ const run=async () => {
   box.append(replacement);
   await wait(60);
   assert(document.querySelectorAll('[data-betterbitrix-gif]').length===1 && getComputedStyle(replacement).display==='none','redraw has one replacement');
+
+  const editorHost=document.querySelector('[data-betterbitrix-editor="dialog"]');
+  if (editorHost) {
+    source.value='Черновик';
+    const editorRoot=editorHost.shadowRoot;
+    const nativeLauncher=document.querySelector('[data-betterbitrix-editor="launch"]');
+    nativeLauncher.shadowRoot.querySelector('button').click();
+    await wait(140);
+    const editorDialog=editorRoot.querySelector('dialog');
+    const gifButton=editorRoot.querySelector('[data-quick="gif"]');
+    assert(editorDialog.open && gifButton?.getClientRects().length,'GIF button beside editor insert tools: '+[editorDialog.open,Boolean(gifButton),gifButton?.getClientRects().length,nativeLauncher.shadowRoot.querySelector('button').title]);
+    const editorCanvas=editorRoot.querySelector('.canvas');
+    const range=document.createRange();range.selectNodeContents(editorCanvas);range.collapse(false);
+    const sel=editorRoot.getSelection?.()??document.getSelection();
+    sel.removeAllRanges();sel.addRange(range);
+    gifButton.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,composed:true}));
+    gifButton.click();
+    const editorPickHost=editorRoot.querySelector('[data-betterbitrix-editor-gif]');
+    const editorPick=roots.get(editorPickHost);
+    const editorPanel=editorPick.querySelector('.panel');
+    const p=editorPanel.getBoundingClientRect(), a=gifButton.getBoundingClientRect();
+    assert(editorPanel.matches(':popover-open') && p.top>=a.bottom && p.top-a.bottom<10 && p.left<=a.right && p.right>=a.left,'editor GIF search opens directly under its own button: '+[editorPanel.matches(':popover-open'),p.top,a.bottom,p.left,p.right,a.left,a.right]);
+    assert(!roots.get(document.querySelector('[data-betterbitrix-gif]')).querySelector('.panel').matches(':popover-open'),'chat picker remains closed');
+    const search=editorPick.querySelector('input[type=search]');
+    search.value='кот';search.form.requestSubmit();
+    await wait(40);
+    editorPick.querySelector('.tile').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,composed:true}));
+    editorPick.querySelector('.tile').click();
+    await wait(40);
+    assert(!editorPanel.matches(':popover-open') && editorDialog.open && sent.length===1 && source.value==='Черновик','editor GIF selection never sends a message or writes into native field');
+    assert(editorCanvas.querySelector('[data-images]')?.dataset.images==='https://media3.giphy.com/media/xyz/full.gif?cid=mock' && editorCanvas.textContent.includes('Черновик'),'GIF inserted as an animated media row and keeps the original draft');
+    gifButton.click();
+    assert(editorPanel.matches(':popover-open'),'editor GIF popup can reopen');
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
+    assert(!editorPanel.matches(':popover-open') && editorDialog.open,'Escape closes GIF popup but not the editor');
+    editorRoot.querySelector('[data-action="source"]').click();
+    assert(editorRoot.querySelector('.source').value.split('\n').includes('https://media3.giphy.com/media/xyz/full.gif?cid=mock') && !editorRoot.querySelector('.source').value.includes('[icon='),'editor keeps the plain URL on its own line in outgoing markup');
+    editorRoot.querySelector('[data-action="close"]').click();
+    assert(!editorDialog.open,'editor closes normally after using GIF');
+    source.value='';
+  }
   const rich = document.createElement('div'); rich.className = 'bx-im-textarea__input'; rich.contentEditable = 'true';
   rich.innerHTML = '<strong>Существующий черновик</strong>'; source.replaceWith(rich);
   const mounted = roots.get(document.querySelector('[data-betterbitrix-gif]'));

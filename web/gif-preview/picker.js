@@ -23,16 +23,16 @@
   };
   function position(m) {
     if (!m.panel.matches(':popover-open')) return;
-    if (!m.slot.isConnected || !m.host.getClientRects().length) { close(m); return; }
+    if (!m.slot.isConnected || !m.launch.getClientRects().length) { close(m); return; }
     const rect = m.launch.getBoundingClientRect();
-    const above = rect.top >= innerHeight - rect.bottom;
+    const above = m.editorSelect ? innerHeight - rect.bottom < 210 && rect.top > innerHeight - rect.bottom : rect.top >= innerHeight - rect.bottom;
     m.panel.classList.toggle('dark', Boolean(m.slot.closest('[data-betterbitrix-chat-theme="dark"]') ||
       document.querySelector('[data-betterbitrix-chat-theme="dark"]')));
     m.attribution.src = GIF_ATTRIBUTION[m.panel.classList.contains('dark') ? 'dark' : 'light'];
     m.panel.style.setProperty('--gif-height', Math.max(100, Math.min(475, above ? rect.top - 14 : innerHeight - rect.bottom - 14)) + 'px');
     m.panel.style.top = above ? 'auto' : rect.bottom + 7 + 'px';
     m.panel.style.bottom = above ? innerHeight - rect.top + 7 + 'px' : 'auto';
-    m.panel.style.left = Math.max(8, Math.min(rect.left - 10, innerWidth - m.panel.offsetWidth - 8)) + 'px';
+    m.panel.style.left = Math.max(8, Math.min(rect.left - (m.editorSelect ? 0 : 10), innerWidth - m.panel.offsetWidth - 8)) + 'px';
   }
   function stop(m) {
     m.generation++;
@@ -95,7 +95,7 @@
     close(active);
     clearTimeout(noticeTimer);
     for (const mount of mounts.values()) { mount.notice.hidden=true; mount.notice.textContent=''; mount.launch.title='GIF'; }
-    const scope = m.row.closest(SCOPE);
+    const scope = m.editorSelect ? null : m.row.closest(SCOPE);
     const inputs = scope ? composer.composers(scope) : [];
     m.native = inputs.length === 1 ? inputs[0] : null;
     m.dialog = m.native ? composer.context(page, m.native, false) : null;
@@ -115,6 +115,7 @@
   }
   function send(m, gif) {
     if (active !== m || m.sending) return;
+    if (m.editorSelect) { close(m); m.editorSelect(giphy.messageUrl(gif.full)); return; }
     const { native, dialog, pageUrl } = m;
     const same = () => native?.isConnected && m.slot.isConnected && location.href === pageUrl &&
       composer.composers(document).includes(native) && composer.context(page, native, false) === dialog;
@@ -220,17 +221,20 @@
       });
     } catch { done('Не удалось запустить запрос к GIPHY.'); }
   }
-  function mount(slot, row) {
+  function mount(slot, row, editorSelect = null) {
     const host = el('div');
-    host.dataset.betterbitrixGif = '';
+    if (editorSelect) host.dataset.betterbitrixEditorGif = '';
+    else host.dataset.betterbitrixGif = '';
     const root = host.attachShadow({mode:'closed'});
     const style = el('style', GIF_PICKER_CSS);
-    const launch = button('', 'launch');
-    launch.title = 'GIF';
-    launch.setAttribute('aria-label', 'Найти GIF');
-    launch.setAttribute('aria-haspopup', 'dialog');
-    launch.setAttribute('aria-expanded', 'false');
-    launch.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.45" aria-hidden="true"><rect x="2.1" y="4.3" width="19.8" height="15.4" rx="4"/><path d="M8.8 9.5h-2v5h2v-2H8m3.3-3v5m2.8 0v-5h3.1m-3.1 2.4h2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const launch = editorSelect ? slot : button('', 'launch');
+    if (!editorSelect) {
+      launch.title = 'GIF';
+      launch.setAttribute('aria-label', 'Найти GIF');
+      launch.setAttribute('aria-haspopup', 'dialog');
+      launch.setAttribute('aria-expanded', 'false');
+      launch.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.45" aria-hidden="true"><rect x="2.1" y="4.3" width="19.8" height="15.4" rx="4"/><path d="M8.8 9.5h-2v5h2v-2H8m3.3-3v5m2.8 0v-5h3.1m-3.1 2.4h2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    }
     const panel = el('section', '', 'panel');
     panel.setAttribute('popover','manual');
     panel.setAttribute('role','dialog');
@@ -268,9 +272,11 @@
     footer.append(provider,more);
     panel.append(header,searchForm,config,status,grid,footer);
     const notice=el('span','','notice'); notice.hidden=true; notice.setAttribute('role','status');
-    root.append(style,launch,panel,notice);
-    const m={host,slot,row,launch,panel,config,searchForm,input,secret,erase,diskButton,status,grid,more,notice,attribution,generation:0};
-    launch.addEventListener('click', e => { e.stopPropagation(); open(m); });
+    root.append(style);
+    if (!editorSelect) root.append(launch);
+    root.append(panel,notice);
+    const m={host,slot,row,launch,panel,editorSelect,config,searchForm,input,secret,erase,diskButton,status,grid,more,notice,attribution,generation:0};
+    if (!editorSelect) launch.addEventListener('click', e => { e.stopPropagation(); open(m); });
     panel.addEventListener('pointerdown', e => e.stopPropagation());
     panel.addEventListener('click', e => e.stopPropagation());
     prefs.addEventListener('click', () => {
@@ -294,7 +300,7 @@
     });
     searchForm.addEventListener('submit',e=>{e.preventDefault();search(m,input.value);});
     more.addEventListener('click',()=>search(m,m.query,true));
-    slot.classList.add('bb-gif-original');
+    if (!editorSelect) slot.classList.add('bb-gif-original');
     slot.after(host);
     return m;
   }
@@ -319,7 +325,7 @@
     const later=()=>{if(!frame) frame=setTimeout(scan,30);};
     new MutationObserver(later).observe(document.body,{childList:true,subtree:true});
     document.addEventListener('pointerdown', e => {
-      if (active && !e.composedPath().includes(active.host)) close(active);
+      if (active && !e.composedPath().includes(active.host) && !e.composedPath().includes(active.launch)) close(active);
     },true);
     document.addEventListener('keydown', e => {
       if (e.key==='Escape' && active) { e.preventDefault(); e.stopPropagation(); close(active,true); }
@@ -329,5 +335,11 @@
     window.addEventListener('pagehide',()=>close(active));
     scan();
   }
+  if ('showPopover' in HTMLElement.prototype) editorModules.gifPicker={
+    attach(button, select) {
+      const m = mount(button, null, select);
+      return {toggle:()=>open(m),close:()=>{if(active===m)close(m);},isOpen:()=>active===m};
+    }
+  };
   if (document.body) start(); else document.addEventListener('DOMContentLoaded',start,{once:true});
 })();
