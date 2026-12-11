@@ -1,10 +1,7 @@
 BetterBitrix userscript
-Version: 2.6.0
+Version: 2.4.26
 
 Included:
-- GIF search in the editor toolbar, with an anchored picker and draft-only insertion;
-- full-size chat GIFs are sent as plain media URLs instead of icon markup;
-- chat GIF search via GIPHY, with per-account caching of the shared Bitrix Disk key;
 - animation now uses the same emoji as the reaction badge;
 - default Disk folder for editor image uploads; per-account preferences preserved;
 - standard emoji for native chat reactions, dark reaction picker, and a brighter sent check;
