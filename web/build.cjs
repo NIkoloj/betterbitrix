@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { renderPicker } = require('./gif-preview/build.cjs');
 
 const target = path.join(__dirname, '../BetterBitrix.user.js');
 const begin = '  // BEGIN GENERATED CHAT EDITOR';
@@ -28,7 +29,7 @@ const editor = [
   '        typeof CSSStyleSheet === \'undefined\' || typeof CSSStyleSheet.prototype.replaceSync !== \'function\') return;',
   '    const editorModules = {};',
   '',
-  ...modules.map(module => module.split('\n').map(line => line && '    ' + line).join('\n') + '\n'),
+  ...[...modules, renderPicker()].map(module => module.split('\n').map(line => line && '    ' + line).join('\n') + '\n'),
   '  }',
   '',
   '  if (document.body) startChatEditor();',

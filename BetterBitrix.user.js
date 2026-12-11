@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         BetterBitrix
 // @namespace    local.bitrix-eight-hours
-// @version      2.4.26
-// @description  Рабочий таймер, созвоны и визуальный редактор сообщений Bitrix.
+// @version      2.5.0
+// @description  Рабочий таймер, созвоны, GIF и визуальный редактор сообщений Bitrix.
 // @homepageURL  https://nikoloj.github.io/betterbitrix/
 // @supportURL   https://github.com/NIkoloj/betterbitrix/issues
 // @updateURL    https://nikoloj.github.io/betterbitrix/BetterBitrix.meta.js
@@ -10,7 +10,13 @@
 // @match        https://b24.entgld.com/*
 // @run-at       document-start
 // @sandbox      raw
-// @grant        none
+// @connect      api.giphy.com
+// @connect      self
+// @grant        unsafeWindow
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_deleteValue
+// @grant        GM_xmlhttpRequest
 // ==/UserScript==
 
 (() => {
@@ -6003,6 +6009,427 @@
       window.addEventListener('pagehide', save);
       document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
       scan();
+    })();
+
+      const GIF_PICKER_CSS = ":host{display:inline-flex!important;align-items:center;color:#8f9aa4;vertical-align:middle}\nbutton,input{font:inherit}button{cursor:pointer}button:disabled{cursor:default}\n.launch{width:26px;height:26px;display:grid;place-items:center;border:0;border-radius:6px;color:inherit;background:transparent;padding:0}\n.launch svg{width:24px;height:24px;display:block}.launch:hover,.launch[aria-expanded=true]{background:#8c9aaa25;color:var(--bb-chat-link,#3286bf)}\n.launch:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #53a9ec;outline-offset:2px}\n.panel{box-sizing:border-box;position:fixed;inset:auto;margin:0;width:min(342px,calc(100vw - 16px));max-height:var(--gif-height,75vh);overflow:auto;padding:12px;border:1px solid #dce5ed;border-radius:14px;background:#fff;color:#203245;box-shadow:0 12px 30px #15283d40;font:13px/1.35 system-ui,sans-serif}\n.panel.dark{color-scheme:dark;background:var(--bb-chat-panel,#1a2836);border-color:#3a4b60;color:#eef6ff;box-shadow:0 12px 30px #06101a70}\n.panel[hidden]{display:none}\nheader,form,footer{display:flex;align-items:center;gap:7px}header{justify-content:space-between;margin-bottom:8px}header strong{font-size:15px}\nfooter{justify-content:space-between;margin-top:8px}footer a{color:inherit;font-weight:650}footer img{width:85px;height:auto;display:block}\nform input{box-sizing:border-box;width:100%;min-width:0;padding:7px 9px;border:1px solid #9aa8b286;border-radius:7px;color:inherit;background:transparent}\n.action{padding:7px 9px;border:0;border-radius:7px;white-space:nowrap;color:#fff;background:#176ab0}.action.secondary{background:#8999a326;color:inherit}.action:disabled{opacity:.55}\n.status{margin:8px 0;min-height:17px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}\n.tile{border:0;border-radius:7px;background:#8399ad25;display:grid;place-items:center;aspect-ratio:1.3;min-width:0;overflow:hidden;padding:0}.tile img{width:100%;height:100%;min-height:0;object-fit:contain}\n.config{margin:7px 0;color:inherit}.config p{margin:5px 0 7px}.more[hidden],.config[hidden],form[hidden],.grid[hidden]{display:none}\n.notice{position:fixed;right:16px;bottom:76px;z-index:2147483640;padding:8px 11px;background:#223447;color:#fff;border-radius:7px;box-shadow:0 4px 16px #0005;font:13px system-ui}.notice[hidden]{display:none}\n.config-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}";
+      const GIF_ATTRIBUTION = {"light":"data:image/png;base64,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","dark":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAbCAYAAACKlipAAAAACXBIWXMAAAsTAAALEwEAmpwYAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAABNBJREFUeNrsWj1sHEUUnkNO2KCgW0QKhwKuQaTjACG786a7jhM1UjYUdgemo8ulgo4ruaRZSwilvHTuvNeFBjZUV55TJCdAMJaAnMzPsuN8Qx6Pt7uT9Z7vLPlJz7vz9+bN+589N9I0VWewPNCQFXKrnf3xnalMfruoPhv/ilaiBgPtsMoX9piw8Tbe9RHdJ9DKcJbhFO1VtDUZt2s4fY25qzn7+jlrFOun+1vwBLp0P86zh/aMLljJEVY/ww1nhRz+TVtXM4wdVhlhB6xvnOEdjHXZ2HqGEfqNcD7HYUIc/EscNISAJwL9GP0h65+CdjtnjRL6J1ijiJBD4ZxfZ/g+katH5vX55JUl8NJdCNQI+kqGr+N9BuUYYXUgrA48JUBbE8ukHpUQi94llqmF/g7WU+uOmJW32Zp18NomnqvI3gnGDL4CpXaAPni+w70jVyHZiosH2fOSUvd/VGq7VKTfarPxF2jtqa0t87yZha6eg0KmQA2hvEwOb0PJEKHIx+ECCEQzD2oRT1snnjgjwnIJpwEzGMrrBM9PwQNXiOXThtZ7eF4hih0DlZNCMmUc5YOfjpjfLA8/e1vH8ZBQUE4RaAiF5hIPB/YhoJnDvh1h31YNHm/5s3nCAz/GqLbJu3JWSE0QZp4SIMkXeVlCkl+CA1iBaRJWfOIxCYTnwQJ9YtVjgf6UJGOPWP4qrPYeU2LMEjjNE4p437hAIR7mBVCAJsqfLUIhrwHLIGHVlbWgruA9u4Igxjh8gLXjAk+YEGFPsfcq9tI5XhsX0EpyipU2488Z6lKIOcyIdtz+/u03fni8cuHF841LHxUrYpozNkUYsvTHxLJmqKrs+wyJeFagaEXK44hYakTKUmmNFkpyqeydsmJAmheVhVPxHtJQt2KUvaNUbQZVNPTBq4NfDv545DfPXdZfPdh66ezKd7IeUgfYu4e9lNrL4DCnkmkxK04IHb/Em/NCjS/ktrzqi+YyP+fuUkRfnmc8hKNKB3GGqXlK4y44eCeNM0zNs2RuK0MzpwhizLNresK4HSujZUBnuM344OsCgddUmNPP6edn1AU8/4vPLYFXJA5fBTbYZe+40MS9KaqBlrlr7bO+iPEaYU9ysxBv9QtViI9w1BTGRkLftuOl7lngmhCGqhQ0oVBh2lK/KxhcTygeFq6QUCiLPzmqKZ4IqYHvYsb6rh/DmndA5yroHLDxbg1nMbngLuu7gQgQCcbWX8akzq3qpsBoXMPtecKSpxHSx6xd13kmzOO/+/9HEDlULYOHvMnaQ1LJpDnYO0H+9oT9nzV0KddQtYxlbzInugFRZAt5o6xErQpDhKSNnLzYP033EH8OSdtWaEVVXFTzfiGMy6mqWiaFHDCmuxBOggRMQ8e84HpBCNkRxm445qyI5amoLFQtg0JMqHiPtPvq6Y878ZwNYUj2K/KcuIJClODpzp6/SIX0mUKaEMAQ1tSu4Y5gq7eeOiUgK+Thu4fqr3P76s/nvcbP1Q6z9qHyXvhd7V94rA438z1khyXZppB0K1naaQVZIY/eOq+e/p6xVoXwN2v/ialld5FrDiRHc0jAp0QhJ39BjPCpIRA+pdxFGItY4hzllMyJkGSrlN3a4ZOOLkjsowo85P1f1hksCs4UsmTwjwADAPfqw1QnSLBaAAAAAElFTkSuQmCC"};
+    (() => {
+      'use strict';
+      function mediaUrl(raw) {
+        try {
+          if (typeof raw !== 'string' || /[\s\[\]\\]/.test(raw)) return null;
+          const u = new URL(raw);
+          return u.protocol === 'https:' && !u.username && !u.password && !u.port &&
+            /^(?:media\d*|i)\.giphy\.com$/.test(u.hostname) && /\.gif$/i.test(u.pathname) && !u.hash ? u.href : null;
+        } catch { return null; }
+      }
+      const cleanKey = raw => /^[A-Za-z0-9_-]{16,128}$/.test(String(raw ?? '').trim()) ? String(raw).trim() : '';
+      function searchUrl(query, key, offset) {
+        if (!cleanKey(key) || !query.trim() || query.trim().length > 50) throw Error('Проверьте запрос и ключ GIPHY.');
+        const url = new URL('https://api.giphy.com/v1/gifs/search');
+        url.search = new URLSearchParams({ api_key: cleanKey(key), q: query.trim(), limit: '18',
+          offset: String(Math.max(0, Math.min(499, Math.floor(offset) || 0))), rating: 'g' });
+        return url.href;
+      }
+      function parse(payload) {
+        const seen = new Set();
+        return (Array.isArray(payload?.data) ? payload.data : []).slice(0, 18).flatMap(gif => {
+          const images = gif?.images;
+          const still = mediaUrl(images?.fixed_width_still?.url);
+          const full = mediaUrl(images?.fixed_width?.url) ?? mediaUrl(images?.downsized?.url) ?? mediaUrl(images?.original?.url);
+          const key = typeof gif?.id === 'string' ? gif.id : full;
+          if (!full || seen.has(key)) return [];
+          seen.add(key);
+          return [{ still: still ?? full, full, title: typeof gif.title === 'string' && gif.title.trim() ? gif.title.slice(0, 140) : 'GIF' }];
+        });
+      }
+      const markup = url => {
+        const valid = mediaUrl(url);
+        if (!valid) throw Error('Некорректный адрес GIF.');
+        return '[icon=' + valid + ' size=160]';
+      };
+      const api = { mediaUrl, cleanKey, searchUrl, parse, markup };
+      if (typeof module === 'object' && module.exports) module.exports = api;
+      else editorModules.giphy = api;
+    })();
+
+    (() => {
+      'use strict';
+      const suffix='/disk/downloadFile/2633318/?ncc=1&filename=betterbitrix-config.json&ts=bxviewerText';
+      function load({origin,request,cleanKey}) {
+        return new Promise((resolve,reject)=>{
+          if (!/^https:\/\/[^/?#]+$/.test(origin)) {reject(Error('Не определён адрес портала.')); return;}
+          const url=origin+suffix;
+          let ticket, done=false;
+          const finish=(message,key) => {
+            if (done) return;
+            done=true;clearTimeout(timer);
+            if (message) reject(Error(message)); else resolve(key);
+          };
+          const abort=message=>{finish(message);try{ticket?.abort?.();}catch{}};
+          const timer=setTimeout(()=>abort('Диск не ответил за 8 секунд.'),8000);
+          try {
+            ticket=request({method:'GET',url,anonymous:false,redirect:'error',nocache:true,responseType:'text',
+              onprogress(event){if(event.loaded>8192)abort('Файл настроек больше 8 КБ.');},
+              onload(response){
+                if (done) return;
+                try {
+                  if (response.finalUrl && new URL(response.finalUrl).origin!==origin) {finish('Диск вернул адрес вне портала.');return;}
+                  const status=Number(response.status);
+                  if(status!==200){finish(status>=100&&status<=599 ? 'Диск вернул HTTP '+status+'.' : 'Tampermonkey не получил HTTP-ответ.');return;}
+                  const raw=response.responseText ?? response.response;
+                  if(typeof raw!=='string' || raw.length>8192){finish('Диск вернул неподдерживаемый ответ.');return;}
+                  const text=raw.replace(/^\uFEFF/,'').trim();
+                  if(text.startsWith('<')){finish('HTTP 200, но Диск вернул HTML вместо JSON.');return;}
+                  let json;
+                  try {json=JSON.parse(text);} catch {finish('HTTP 200, но содержимое не распознано как JSON.');return;}
+                  const key=cleanKey(json?.giphyApiKey);
+                  if(!key){finish('JSON прочитан, но отсутствует корректное поле giphyApiKey.');return;}
+                  finish('',key);
+                } catch {finish('Не удалось распознать ответ Диска.');}
+              },
+              onerror(){finish('Tampermonkey запустил запрос, но не получил ответ от Диска.');},
+              onabort(){finish('Запрос Диска отменён.');}
+            });
+          } catch {finish('Tampermonkey не запустил запрос.');}
+        });
+      }
+      if(typeof module==='object'&&module.exports)module.exports={load,suffix};
+      else editorModules.viewerKey={load,suffix};
+    })();
+
+    (() => {
+      'use strict';
+      if (typeof GM_xmlhttpRequest!=='function' || typeof GM_getValue!=='function' ||
+        typeof GM_setValue!=='function' || typeof GM_deleteValue!=='function') return;
+      const page = typeof unsafeWindow === 'object' ? unsafeWindow : window, { composer, giphy } = editorModules;
+      const KEY = 'giphy-api-key';
+      const attempts = new Set();
+      const APPS = '.ui-icon-set.--o-apps.bx-im-textarea__icon';
+      const ROW = '.bx-im-textarea__bottom';
+      const SCOPE = '.bx-im-textarea__container,.bx-im-chat-textarea__container,.bx-im-content-chat__textarea';
+      const mounts = new Map();
+      let active, frame, noticeTimer;
+      const el = (tag, text, cls) => {
+        const node = document.createElement(tag);
+        if (text) node.textContent = text;
+        if (cls) node.className = cls;
+        return node;
+      };
+      const button = (text, cls, type = 'button') => {
+        const node = el('button', text, cls);
+        node.type = type;
+        return node;
+      };
+      function position(m) {
+        if (!m.panel.matches(':popover-open')) return;
+        if (!m.slot.isConnected || !m.host.getClientRects().length) { close(m); return; }
+        const rect = m.launch.getBoundingClientRect();
+        const above = rect.top >= innerHeight - rect.bottom;
+        m.panel.classList.toggle('dark', Boolean(m.slot.closest('[data-betterbitrix-chat-theme="dark"]') ||
+          document.querySelector('[data-betterbitrix-chat-theme="dark"]')));
+        m.attribution.src = GIF_ATTRIBUTION[m.panel.classList.contains('dark') ? 'dark' : 'light'];
+        m.panel.style.setProperty('--gif-height', Math.max(100, Math.min(475, above ? rect.top - 14 : innerHeight - rect.bottom - 14)) + 'px');
+        m.panel.style.top = above ? 'auto' : rect.bottom + 7 + 'px';
+        m.panel.style.bottom = above ? innerHeight - rect.top + 7 + 'px' : 'auto';
+        m.panel.style.left = Math.max(8, Math.min(rect.left - 10, innerWidth - m.panel.offsetWidth - 8)) + 'px';
+      }
+      function stop(m) {
+        m.generation++;
+        const req = m.req; m.req = null;
+        req?.abort?.();
+      }
+      function close(m, focus = false) {
+        if (!m) return;
+        stop(m);
+        m.panel.hidePopover();
+        m.launch.setAttribute('aria-expanded', 'false');
+        m.secret.value = '';
+        if (active === m) active = null;
+        if (focus && m.launch.isConnected) m.launch.focus();
+      }
+      function diskAccount() {
+        const fallback = () => {try{return page.BX?.Messenger?.v2?.Application?.Core?.getUserId?.();}catch{return null;}};
+        const id = String(composer.account(page) ?? fallback() ?? '');
+        return /^[1-9]\d{0,14}$/.test(id) ? id : '';
+      }
+      const diskStore = id => 'giphy-viewer-key:' + id;
+      function key() {
+        try {
+          const id=diskAccount();
+          return giphy.cleanKey(id&&GM_getValue(diskStore(id),'')) || giphy.cleanKey(GM_getValue(KEY,''));
+        } catch {return '';}
+      }
+      async function loadDisk(m, userInitiated) {
+        const id=diskAccount();
+        if(!id){m.status.textContent='Не распознан аккаунт Битрикса. Обновите чат.';return;}
+        if(m.diskButton.disabled || (!userInitiated && attempts.has(id)))return;
+        attempts.add(id);
+        m.diskButton.disabled=true;
+        const generation=m.generation;
+        m.status.textContent='Читаю файл с Диска через Tampermonkey…';
+        try {
+          const value=await editorModules.viewerKey.load({origin:location.origin,request:GM_xmlhttpRequest,cleanKey:giphy.cleanKey});
+          if(diskAccount()!==id) return;
+          try {GM_setValue(diskStore(id),value);} catch {throw Error('Не удалось сохранить общий ключ в Tampermonkey.');}
+          if(active!==m || generation!==m.generation)return;
+          m.status.textContent='Общий ключ сохранён. Теперь можно искать GIF.';
+          configure(m,false);
+        } catch(error) {
+          if(active===m && generation===m.generation)m.status.textContent=error instanceof Error ? error.message : 'Не удалось прочитать общий ключ.';
+        } finally {m.diskButton.disabled=false;}
+      }
+      function configure(m, visible) {
+        m.config.hidden = !visible;
+        m.erase.hidden = !key();
+        m.searchForm.hidden = visible || !key();
+        m.grid.hidden = visible;
+        m.more.hidden = visible || !m.hasMore;
+        m.secret.value = '';
+        if (visible) m.secret.focus();
+        else m.input.focus();
+        position(m);
+      }
+      function open(m) {
+        if (active === m) { close(m, true); return; }
+        close(active);
+        clearTimeout(noticeTimer);
+        for (const mount of mounts.values()) { mount.notice.hidden=true; mount.notice.textContent=''; mount.launch.title='GIF'; }
+        const scope = m.row.closest(SCOPE);
+        const inputs = scope ? composer.composers(scope) : [];
+        m.native = inputs.length === 1 ? inputs[0] : null;
+        m.dialog = m.native ? composer.context(page, m.native, false) : null;
+        m.pageUrl = location.href;
+        m.order = 0;
+        m.query = '';
+        m.input.value = '';
+        m.grid.replaceChildren();
+        m.more.hidden = true;
+        m.hasMore = false;
+        m.status.textContent = key() ? 'Введите запрос, чтобы найти GIF.' : '';
+        m.panel.showPopover();
+        active = m;
+        m.launch.setAttribute('aria-expanded', 'true');
+        configure(m, !key());
+        if (!key()) void loadDisk(m,false);
+      }
+      function send(m, gif) {
+        if (active !== m || m.sending) return;
+        const { native, dialog, pageUrl } = m;
+        const same = () => native?.isConnected && m.slot.isConnected && location.href === pageUrl &&
+          composer.composers(document).includes(native) && composer.context(page, native, false) === dialog;
+        if (!same()) { m.status.textContent = 'Чат изменился. Откройте GIF заново в нужном чате.'; return; }
+        const base = composer.draftText(native);
+        if (typeof base !== 'string') { m.status.textContent = 'Не удалось прочитать поле чата.'; return; }
+        const markup = giphy.markup(gif.full);
+        const text = (base ? base + '\n' : '') + markup;
+        m.sending = true;
+        const finish = message => {
+          m.sending = false;
+          m.launch.title = message ?? 'GIF';
+          if (message) {
+            m.notice.textContent = message;
+            m.notice.hidden = false;
+            noticeTimer = setTimeout(() => { m.notice.hidden = true; m.notice.textContent = ''; m.launch.title = 'GIF'; }, 4000);
+          }
+        };
+        close(m);
+        try {
+          native.focus();
+          if (!same() || composer.draftText(native) !== base) {
+            finish('Чат или черновик изменился. Откройте панель GIF снова.'); return;
+          }
+          // Use the isolated script's DOM wrappers and constructors, not the page realm.
+          if (native.matches('textarea')) {
+            if (native.maxLength >= 0 && text.length > native.maxLength) {
+              finish('GIF не помещается в поле чата.'); return;
+            }
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(native, text);
+          } else {
+            // Keep existing mentions and inline formatting in a contenteditable draft.
+            if (base) native.append(document.createElement('br'), document.createTextNode(markup));
+            else native.replaceChildren(document.createTextNode(markup));
+          }
+          native.dispatchEvent(new Event('input',{bubbles:true,composed:true}));
+        } catch { finish('Поле чата не приняло GIF.'); return; }
+        if (base || !dialog) { finish('GIF в поле чата. Отправьте его штатной кнопкой.'); return; }
+        // Bitrix may enable Send after its next render. Recheck the target before each attempt.
+        const trySend = (remaining) => {
+          if (!same() || composer.draftText(native) !== text) { finish(); return; }
+          const control = composer.sendControl(native);
+          if (control && !control.closest(':disabled,[disabled],[aria-disabled="true"],[inert],.--disabled')) {
+            control.click(); finish(); return;
+          }
+          if (remaining > 0) setTimeout(() => trySend(remaining - 1), 60);
+          else finish('GIF в поле чата. Отправьте его штатной кнопкой.');
+        };
+        setTimeout(() => trySend(6), 0);
+      }
+      function search(m, query, append = false) {
+        if (!query.trim() || !key() || (append && !m.hasMore)) return;
+        stop(m);
+        const token = m.generation;
+        const offset = append ? m.order : 0;
+        m.query = query;
+        if (!append) m.grid.replaceChildren();
+        m.more.hidden = true;
+        m.status.textContent = 'Ищу GIF…';
+        function done(message) {
+          if (active !== m || token !== m.generation) return false;
+          m.status.textContent = message;
+          m.req = null;
+          position(m);
+          return true;
+        }
+        let url;
+        try { url = giphy.searchUrl(query, key(), offset); }
+        catch { done('Проверьте запрос и ключ GIPHY.'); return; }
+        try {
+          m.req = GM_xmlhttpRequest({
+            method: 'GET', url, anonymous: true, timeout: 10000, responseType: 'json', redirect: 'error',
+            onload(res) {
+              if (active !== m || token !== m.generation) return;
+              if (res.status === 401 || res.status === 403) { done('GIPHY не принял ключ. Его можно заменить через ⚙.'); return; }
+              if (res.status === 429) { done('Достигнут лимит GIPHY. Попробуйте позже.'); return; }
+              if (res.status !== 200 || !Array.isArray(res.response?.data)) { done('GIPHY не ответил на запрос.'); return; }
+              const results = giphy.parse(res.response);
+              for (const gif of results) {
+                const tile = button('', 'tile');
+                tile.title = gif.title;
+                tile.setAttribute('aria-label', 'Выбрать GIF: ' + gif.title);
+                const img = el('img');
+                img.alt = '';
+                img.referrerPolicy = 'no-referrer';
+                img.loading = 'lazy';
+                img.src = gif.still;
+                if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                  tile.addEventListener('pointerenter', () => { img.src = gif.full; });
+                  tile.addEventListener('pointerleave', () => { img.src = gif.still; });
+                }
+                tile.append(img);
+                tile.addEventListener('click', () => send(m, gif));
+                m.grid.append(tile);
+              }
+              m.order = offset + res.response.data.length;
+              m.hasMore = results.length > 0 && m.order <= 499 && m.order < Number(res.response.pagination?.total_count);
+              m.more.hidden = !m.hasMore;
+              done(m.grid.childElementCount ? '' : 'Ничего не найдено.');
+            },
+            onerror: () => done('Не удалось подключиться к GIPHY.'),
+            ontimeout: () => done('GIPHY не ответил вовремя.'),
+          });
+        } catch { done('Не удалось запустить запрос к GIPHY.'); }
+      }
+      function mount(slot, row) {
+        const host = el('div');
+        host.dataset.betterbitrixGif = '';
+        const root = host.attachShadow({mode:'closed'});
+        const style = el('style', GIF_PICKER_CSS);
+        const launch = button('', 'launch');
+        launch.title = 'GIF';
+        launch.setAttribute('aria-label', 'Найти GIF');
+        launch.setAttribute('aria-haspopup', 'dialog');
+        launch.setAttribute('aria-expanded', 'false');
+        launch.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.45" aria-hidden="true"><rect x="2.1" y="4.3" width="19.8" height="15.4" rx="4"/><path d="M8.8 9.5h-2v5h2v-2H8m3.3-3v5m2.8 0v-5h3.1m-3.1 2.4h2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+        const panel = el('section', '', 'panel');
+        panel.setAttribute('popover','manual');
+        panel.setAttribute('role','dialog');
+        panel.setAttribute('aria-label','Поиск GIF');
+        const header = el('header');
+        const prefs = button('⚙', 'action secondary');
+        prefs.setAttribute('aria-label','Настройки GIPHY');
+        header.append(el('strong','GIF'), prefs);
+        const searchForm = el('form');
+        const input = el('input');
+        input.type='search'; input.placeholder='Найти GIF'; input.maxLength=50;
+        input.setAttribute('aria-label','Поиск GIF');
+        searchForm.append(input, button('Найти','action','submit'));
+        const config = el('div', '', 'config');
+        const keyForm = el('form');
+        const secret = el('input');
+        secret.type='password'; secret.placeholder='Ключ GIPHY'; secret.maxLength=128; secret.autocomplete='off';
+        secret.setAttribute('aria-label','Ключ GIPHY');
+        keyForm.append(secret,button('Сохранить','action','submit'));
+        const erase = button('Удалить ключ','action secondary');
+        const diskButton=button('Обновить ключ с Диска','action secondary');
+        const actions=el('div','','config-actions');actions.append(diskButton,erase);
+        config.append(el('p','Общий ключ загружается с Диска. Здесь его можно обновить.'), keyForm, actions);
+        const status = el('p','','status');
+        status.setAttribute('role','status');
+        const grid = el('div','','grid');
+        const footer=el('footer');
+        const provider=el('a','Powered by GIPHY');
+        provider.href='https://giphy.com/'; provider.target='_blank'; provider.rel='noopener noreferrer';
+        const more=button('Ещё','action secondary more');
+        const attribution = el('img');
+        attribution.alt = 'Powered by GIPHY';
+        attribution.src = GIF_ATTRIBUTION.light;
+        provider.replaceChildren(attribution);
+        footer.append(provider,more);
+        panel.append(header,searchForm,config,status,grid,footer);
+        const notice=el('span','','notice'); notice.hidden=true; notice.setAttribute('role','status');
+        root.append(style,launch,panel,notice);
+        const m={host,slot,row,launch,panel,config,searchForm,input,secret,erase,diskButton,status,grid,more,notice,attribution,generation:0};
+        launch.addEventListener('click', e => { e.stopPropagation(); open(m); });
+        panel.addEventListener('pointerdown', e => e.stopPropagation());
+        panel.addEventListener('click', e => e.stopPropagation());
+        prefs.addEventListener('click', () => {
+          if (m.config.hidden) {stop(m); m.status.textContent='';}
+          configure(m, m.config.hidden || !key());
+        });
+        keyForm.addEventListener('submit', e => {
+          e.preventDefault();
+          const value=giphy.cleanKey(secret.value);
+          if (!value) {m.status.textContent='Проверьте формат ключа.'; return;}
+          try {GM_setValue(KEY,value);} catch {m.status.textContent='Tampermonkey не сохранил ключ.';return;}
+          m.status.textContent='Ключ сохранён. Теперь можно искать GIF.';
+          configure(m,false);
+        });
+        diskButton.addEventListener('click',()=>void loadDisk(m,true));
+        erase.addEventListener('click', () => {
+          try {const id=diskAccount();if(id)GM_deleteValue(diskStore(id));GM_deleteValue(KEY);} catch {m.status.textContent='Не удалось удалить ключ.';return;}
+          stop(m); m.grid.replaceChildren(); m.hasMore=false;
+          m.status.textContent='Ключ удалён.';
+          configure(m,true);
+        });
+        searchForm.addEventListener('submit',e=>{e.preventDefault();search(m,input.value);});
+        more.addEventListener('click',()=>search(m,m.query,true));
+        slot.classList.add('bb-gif-original');
+        slot.after(host);
+        return m;
+      }
+      function scan() {
+        frame=0;
+        for (const [slot,m] of mounts) {
+          if (!slot.isConnected || slot.parentElement !== m.row || !m.host.isConnected || !slot.matches(APPS)) {
+            close(m); m.host.remove(); slot.classList.remove('bb-gif-original'); mounts.delete(slot);
+          }
+        }
+        for (const row of document.querySelectorAll(ROW)) {
+          const slot = [...row.children].find(node=>node.matches(APPS));
+          if (slot && !mounts.has(slot)) mounts.set(slot,mount(slot,row));
+        }
+        if (active) position(active);
+      }
+      function start() {
+        if (!('showPopover' in HTMLElement.prototype) || document.querySelector('[data-betterbitrix-gif-style]')) return;
+        const style=el('style',ROW+' > .bb-gif-original{display:none!important}');
+        style.dataset.betterbitrixGifStyle='';
+        document.head.append(style);
+        const later=()=>{if(!frame) frame=setTimeout(scan,30);};
+        new MutationObserver(later).observe(document.body,{childList:true,subtree:true});
+        document.addEventListener('pointerdown', e => {
+          if (active && !e.composedPath().includes(active.host)) close(active);
+        },true);
+        document.addEventListener('keydown', e => {
+          if (e.key==='Escape' && active) { e.preventDefault(); e.stopPropagation(); close(active,true); }
+        },true);
+        window.addEventListener('resize',()=>{if(active) position(active);});
+        window.addEventListener('scroll',()=>{if(active) position(active);},true);
+        window.addEventListener('pagehide',()=>close(active));
+        scan();
+      }
+      if (document.body) start(); else document.addEventListener('DOMContentLoaded',start,{once:true});
     })();
 
   }

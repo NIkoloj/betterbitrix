@@ -16,7 +16,10 @@ test('one install button and update metadata deliver the bundled editor as Bette
   assert.match(header, /^\/\/ @name\s+BetterBitrix$/m);
   assert.match(header, /^\/\/ @namespace\s+local\.bitrix-eight-hours$/m);
   assert.match(header, /^\/\/ @sandbox\s+raw$/m);
-  assert.match(header, /^\/\/ @grant\s+none$/m);
+  assert.deepEqual([...header.matchAll(/^\/\/ @grant\s+(\S+)$/gm)].map(m=>m[1]), ['unsafeWindow','GM_getValue','GM_setValue','GM_deleteValue','GM_xmlhttpRequest']);
+  assert.deepEqual([...header.matchAll(/^\/\/ @connect\s+(\S+)$/gm)].map(m=>m[1]), ['api.giphy.com','self']);
+  assert.doesNotMatch(userscript, /GIF_TEAM_KEY|mock-browser-disk-key/);
+  assert.match(userscript, /data-betterbitrix-gif-style/);
   assert.match(header, /@downloadURL\s+https:\/\/nikoloj\.github\.io\/betterbitrix\/BetterBitrix\.user\.js/);
   assert.doesNotMatch(header, /@require|@resource/);
 
