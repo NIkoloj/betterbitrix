@@ -8,7 +8,72 @@
   let stopped = false, leading = false, polling = false, executing = false, lastCalendar = 0;
   let pendingResults = [];
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-  unsafeWindow.addEventListener('pagehide', () => { stopped = true; });
+
+  let chatSignal = null, chatUid = null, chatChannel = null, observing = false, holdsTransport = false;
+  function channel() {
+    if (chatChannel || typeof unsafeWindow.BroadcastChannel !== 'function') return;
+    chatChannel = new unsafeWindow.BroadcastChannel('betterbitrix-portable-chat-v1');
+    chatChannel.onmessage = ({ data }) => {
+      const pair = GM_getValue('portablePair', null);
+      if (!pair?.uid || data?.uid !== pair.uid || !validPortableChatSignal(data?.signal, Date.now())) return;
+      if (chatUid === pair.uid && chatSignal && data.signal.observedAt < chatSignal.observedAt) return;
+      const { source, count, change, changedAt, observedAt } = data.signal;
+      acceptChat(pair.uid, { source, count, change, changedAt, observedAt });
+    };
+  }
+  function acceptChat(uid, signal) {
+    const urgent = uid !== chatUid || signal.source !== chatSignal?.source || signal.change > chatSignal.change;
+    chatUid = uid; chatSignal = signal;
+    if (urgent && holdsTransport) void tick();
+  }
+  const readChat = uid => typeof readPortableChatModel === 'function' ? readPortableChatModel(unsafeWindow, uid) : null;
+  async function observeChat() {
+    if (observing || stopped || typeof readPortableChatModel !== 'function') return;
+    observing = true;
+    try {
+      while (!stopped) {
+        try {
+          const pair = GM_getValue('portablePair', null);
+          if (pair?.uid && readChat(pair.uid)) {
+            await navigator.locks.request('betterbitrix-portable-chat-v1', { mode: 'exclusive', ifAvailable: true }, async lock => {
+              if (!lock) return;
+              const update = createPortableUnreadTracker(crypto.randomUUID());
+              let alive = true, subscription = null, store = null, scheduled = false;
+              const sample = () => {
+                const snapshot = readChat(pair.uid);
+                if (!snapshot) return false;
+                const signal = update(snapshot, unsafeWindow.document?.hasFocus() === true, Date.now());
+                acceptChat(pair.uid, signal);
+                chatChannel?.postMessage({ uid: pair.uid, signal });
+                if (store !== snapshot.store) {
+                  subscription?.();store = snapshot.store;
+                  subscription = store.subscribe?.(mutation => {
+                    if (scheduled || !/^(?:chats|recent|messages)\//.test(mutation.type || '')) return;
+                    scheduled = true;
+                    // Let the messenger commit its message, chat counter and recent item together.
+                    setTimeout(() => {
+                      scheduled = false;
+                      if (alive && !stopped && GM_getValue('portablePair', null)?.uid === pair.uid) sample();
+                    }, 180);
+                  });
+                }
+                return true;
+              };
+              try {
+                while (!stopped && GM_getValue('portablePair', null)?.uid === pair.uid && sample()) await sleep(2000);
+              } finally { alive = false;subscription?.(); }
+            });
+          }
+        } catch { /* Missing model or its state changed; never infer a chat's mute status. */ }
+        if (!stopped) await sleep(2000);
+      }
+    } finally { observing = false; }
+  }
+  unsafeWindow.addEventListener('pagehide', () => {
+    stopped = true;chatSignal = null;chatUid = null;chatChannel?.close();chatChannel = null;
+  });
+  channel();
+  void observeChat();
   function request(port, path, body, token = '') {
     if (!Number.isInteger(port) || port < 1024 || port > 65535) return Promise.reject(Error('Некорректный порт.'));
     return new Promise((resolve, reject) => GM_xmlhttpRequest({
@@ -73,7 +138,7 @@
       const state = await api.execute('state');
       if (!state.uid || state.uid !== linked.uid) return;
       const sentResults = pendingResults.slice(0, 8);
-      const response = await request(linked.port, '/exchange', { clientId, state, results: sentResults }, linked.token);
+      const response = await request(linked.port, '/exchange', { clientId, state, results: sentResults, ...(chatUid === linked.uid && chatSignal && validPortableChatSignal(chatSignal, Date.now()) ? { chat: chatSignal } : {}) }, linked.token);
       pendingResults.splice(0, sentResults.length);
       if (response.command) void execute(response.command, state.uid);
       if (!executing && (Date.now() - lastCalendar > 300000 || state.meetingsStatus === 'idle') && state.meetingsStatus !== 'loading') {
@@ -91,10 +156,13 @@
       while (!stopped) {
         await navigator.locks.request('betterbitrix-portable-transport-v1', { mode: 'exclusive', ifAvailable: true }, async lock => {
           if (!lock) return;
-          while (!stopped) {
-            await tick();
-            if (!stopped) await sleep(2000);
-          }
+          holdsTransport = true;
+          try {
+            while (!stopped) {
+              await tick();
+              if (!stopped) await sleep(2000);
+            }
+          } finally { holdsTransport = false; }
         });
         if (!stopped) await sleep(2000);
       }
@@ -104,6 +172,8 @@
     // BFCache restores this script instance without running document-start again.
     if (!event.persisted || !stopped) return;
     stopped = false;
+    channel();
+    void observeChat();
     void lead();
   });
   void lead();

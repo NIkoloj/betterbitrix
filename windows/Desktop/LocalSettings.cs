@@ -8,6 +8,8 @@ public sealed class LocalSettings
 {
     private static readonly string FilePath = Path.Combine(PortableData.DirectoryPath, "settings.json");
     public bool TrayButtons { get; set; } = true;
+    public bool ChatNotifications { get; set; }
+    public bool DoNotDisturb { get; set; }
     public static LocalSettings Load()
     {
         try { return Protocol.Decode<LocalSettings>(File.ReadAllText(FilePath)) ?? new(); }

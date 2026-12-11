@@ -21,6 +21,7 @@ public sealed class Exchange
     public string ClientId { get; set; } = "";
     public PortalState? State { get; set; }
     public List<BridgeMessage> Results { get; set; } = [];
+    public ChatUnreadSignal? Chat { get; set; }
 }
 public sealed class PairRequest
 {
@@ -43,6 +44,8 @@ public sealed class BridgeService : IDisposable
     private DateTimeOffset pairingUntil;
     private DateTimeOffset lastSeen;
     private string owner = "";
+    private ChatUnreadSignal? chatUnread;
+    public ChatUnreadSignal? ChatUnread => Online ? chatUnread : null;
     private BrowserCommand? outgoing;
     private TaskCompletionSource<BridgeMessage>? reply;
     private string? requestId;
@@ -122,7 +125,7 @@ public sealed class BridgeService : IDisposable
                 session.TokenHash = Hash(token);session.Uid = state.Uid;session.State = state;
                 try { Save(); }
                 catch { (session.TokenHash, session.Uid, session.State) = old;throw; }
-                nonce = null;owner = "";lastSeen = default;Error = "";
+                nonce = null;owner = "";lastSeen = default;chatUnread = null;Error = "";
                 Changed?.Invoke();return Results.Json(new { token, uid = state.Uid }, Protocol.Json);
             }
         });
@@ -151,6 +154,7 @@ public sealed class BridgeService : IDisposable
                     Save();reply.TrySetResult(result);
                 }
                 session.State = state;Save();lastSeen = DateTimeOffset.UtcNow;owner = request.ClientId;Error = "";
+                chatUnread = request.Chat?.IsCurrent(lastSeen.ToUnixTimeMilliseconds()) == true ? request.Chat : null;
                 var command = outgoing;
                 if (command is not null)
                 {
@@ -174,7 +178,7 @@ public sealed class BridgeService : IDisposable
                 {
                     if (!Online && lastSeen != default)
                     {
-                        lastSeen = default;owner = "";outgoing = null;
+                        lastSeen = default;owner = "";chatUnread = null;outgoing = null;
                         reply?.TrySetException(new IOException("Связь прервана. Таймер сохранён. Перед повторной записью проверьте журнал времени в Bitrix."));
                         Changed?.Invoke();
                     }

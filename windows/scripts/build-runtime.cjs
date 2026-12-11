@@ -11,10 +11,11 @@ const adapter = fs.readFileSync(path.join(root, 'extension/adapter.js'), 'utf8')
 fs.writeFileSync(path.join(root, 'extension/runtime.js'), source + adapter);
 const header = fs.readFileSync(path.join(root, 'companion/header.txt'), 'utf8');
 fs.writeFileSync(path.join(root, 'companion/BetterBitrixPortable.meta.js'), header);
+const chat = fs.readFileSync(path.join(root, 'companion/chat-unread.js'), 'utf8');
 const transport = fs.readFileSync(path.join(root, 'companion/transport.js'), 'utf8');
 // The page runtime must share the original userscript's raw realm (including on Firefox).
 // Firefox's JavaScript sandbox requires exported functions before replacing page APIs.
 // GM credentials remain private to the userscript scope, rather than page storage.
 const body = (source + adapter).slice((source + adapter).indexOf('(() => {'));
 const aliases = 'const window=unsafeWindow, XMLHttpRequest=window.XMLHttpRequest, navigator=window.navigator;';
-fs.writeFileSync(path.join(root, 'companion/BetterBitrixPortable.user.js'), `${header}\n(() => {\n${aliases}\n${body}\n${transport}\n})();\n`);
+fs.writeFileSync(path.join(root, 'companion/BetterBitrixPortable.user.js'), `${header}\n(() => {\n${aliases}\n${body}\n${chat}\n${transport}\n})();\n`);

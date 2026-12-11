@@ -80,6 +80,28 @@ Console.WriteLine("PASS direct/protected Teams meet links, native URL validation
 var unchangedFile = File.ReadAllText(Path.Combine(isolated, "session.json"));
 using (await Exchange()) { }
 Assert(File.ReadAllText(Path.Combine(isolated, "session.json")) == unchangedFile, "An unchanged heartbeat rewrote the durable snapshot");
+// The localhost bridge accepts only the aggregate after authentication, and never saves it.
+var sampleTime = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+var signalSource = Guid.NewGuid().ToString("D");
+var signal = new ChatUnreadSignal(signalSource, 3, 0, 0, sampleTime);
+using (var receipt = await Post("/exchange", new { state, clientId = client, chat = signal }, token))
+    Assert(receipt.IsSuccessStatusCode && bridge.ChatUnread?.Count == 3, "Unread aggregate was not forwarded");
+Assert(!File.ReadAllText(Path.Combine(isolated, "session.json")).Contains(signalSource), "Chat aggregate was persisted");
+var unread = new ChatUnreadTracker();
+Assert(!unread.Step(signal, sampleTime, true, false) && unread.Count == 3, "Initial connection replayed unread history");
+ChatUnreadSignal NewSignal(int n, int count) => new(signalSource, count, n, sampleTime + n * 6000, sampleTime + n * 6000);
+Assert(unread.Step(NewSignal(1, 3), sampleTime + 6000, true, false), "New unseen message did not show an alert at the same count");
+Assert(!unread.Step(NewSignal(1, 3), sampleTime + 6200, true, false), "Heartbeat duplicated the alert");
+Assert(!unread.Step(NewSignal(2, 4), sampleTime + 12000, true, true) && unread.Count == 4, "DND suppressed indicator or allowed a balloon");
+Assert(!unread.Step(NewSignal(2, 4), sampleTime + 12100, true, false), "Leaving DND replayed an old alert");
+Assert(unread.Step(NewSignal(3, 4), sampleTime + 18000, true, false), "New alerts failed after DND");
+Assert(!unread.Step(NewSignal(4, 0), sampleTime + 24000, true, false) && unread.Count == 0, "Read chats kept an indicator");
+Assert(!unread.Step(null, sampleTime + 24100, true, false), "Disconnect alerted");
+Assert(!unread.Step(NewSignal(5, 5), sampleTime + 30000, true, false), "Reconnect replayed an alert");
+using var dot = TrayArtwork.Render(TrayAction.Timer, null, true, false, false, true);
+using var empty = TrayArtwork.Render(TrayAction.Timer, null, true, false, false);
+Assert(dot.GetPixel(26,6) != empty.GetPixel(26,6), "Unread artwork does not change the tray icon");
+Console.WriteLine("PASS ephemeral unread aggregate, same-count new event, DND, no replay, unread dot pixels");
 var switchUrl = bridge.BeginPairing();var switchNonce = switchUrl[(switchUrl.LastIndexOf('.') + 1)..];
 Assert((await Post("/pair", new { nonce = switchNonce, state = new PortalState { Protocol = 1, Uid = 999 } })).StatusCode == HttpStatusCode.Conflict && bridge.State?.Uid == 1178, "Re-pairing overwrote another user's active timer");
 using (var competing = await Post("/exchange", new { state, clientId = new string('b', 32) }, token))

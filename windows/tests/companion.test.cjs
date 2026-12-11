@@ -4,13 +4,19 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
 const crypto=require('node:crypto');
-const transport=fs.readFileSync(path.join(__dirname,'../companion/transport.js'),'utf8');
+const transport=fs.readFileSync(path.join(__dirname,'../companion/chat-unread.js'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'../companion/transport.js'),'utf8');
 const bundle=fs.readFileSync(path.join(__dirname,'../companion/BetterBitrixPortable.user.js'),'utf8');
 const flush=async()=>{for(let i=0;i<12;i++)await new Promise(resolve=>setImmediate(resolve));};
 function world() {
   let now=0, disconnected=false, command=null;
   const storage=new Map(),locks=new Set(),timers=[],requests=[],executions=[];
   const pages=[];
+  const channels=new Set();
+  class Channel {
+    constructor(name){this.name=name;channels.add(this);}
+    postMessage(data){for(const c of channels) if(c!==this&&c.name===this.name) queueMicrotask(()=>c.onmessage?.({data}));}
+    close(){channels.delete(this);}
+  }
   const nextCommand=value=>command=value;
   async function advance(ms=2000) {
     now+=ms;
@@ -18,7 +24,7 @@ function world() {
     for(const timer of due){timers.splice(timers.indexOf(timer),1);timer.fn();}
     await flush();
   }
-  function page({hash='',uid=1178,frame=false}={}) {
+  function page({hash='',uid=1178,frame=false,chat=false}={}) {
     const events=new Map(),state={protocol:1,uid,observedAt:now,meetingsStatus:'ready',timer:{status:'running',startedAt:0,accumulatedMs:0},dailyUrl:'https://zoom.us/j/123'};
     const location={origin:'https://b24.entgld.com',pathname:'/',search:'',hash};
     const pageWindow={addEventListener:(name,fn)=>events.set(name,fn),__betterBitrixDesktop:{execute:async(name,params,id)=>{
@@ -26,6 +32,20 @@ function world() {
       executions.push({name,params,id});return state;
     }}};
     pageWindow.top=frame?{}:pageWindow;
+    pageWindow.location=location;pageWindow.BroadcastChannel=Channel;pageWindow.document={hasFocus:()=>false,querySelectorAll:()=>[]};
+    let updateChat;
+    if(chat){
+      const nativeChat={chatId:15,counter:1,muteList:[]}, recent={dialogId:'chat15',messageId:101};
+      let message={id:101,chatId:15,authorId:10,date:now};
+      const subscribers=new Set();
+      const getters={'recent/getRecentCollection':[recent], 'chats/get':()=>nativeChat, 'messages/getById':id=>message.id===id?message:null};
+      const store={getters,subscribe(fn){subscribers.add(fn);return ()=>subscribers.delete(fn);}};
+      pageWindow.BX={Messenger:{v2:{Application:{Core:{getStore:()=>store,getUserId:()=>state.uid,isOnline:()=>true}}}}};
+      updateChat=(id,count,mute=false)=>{
+        message={id,chatId:15,authorId:10,date:now};recent.messageId=id;nativeChat.counter=count;nativeChat.muteList=mute?[state.uid]:[];
+        for(const subscriber of subscribers)subscriber({type:'recent/update'});
+      };
+    }
     class Clock extends Date {static now(){return now;}}
     const sandbox={unsafeWindow:pageWindow,location,history:{state:null,replaceState(_state,_title,url){location.hash='';assert.equal(url,'/');}},navigator:{locks:{request:async(name,options,fn)=>{
       if(locks.has(name))return fn(null);
@@ -41,7 +61,7 @@ function world() {
       });
     }};
     vm.runInNewContext(transport,sandbox);
-    const result={state,location,close:()=>events.get('pagehide')?.(),restore:()=>events.get('pageshow')?.({persisted:true}),hashChange:()=>events.get('hashchange')?.()};pages.push(result);return result;
+    const result={state,location,updateChat,close:()=>events.get('pagehide')?.(),restore:()=>events.get('pageshow')?.({persisted:true}),hashChange:()=>events.get('hashchange')?.()};pages.push(result);return result;
   }
   function paired(){storage.set('portablePair',{port:47653,uid:1178,token:'A'.repeat(64)});}
   return {page,paired,advance,requests,storage,executions,nextCommand,offline:value=>disconnected=value};
@@ -112,4 +132,19 @@ test('portable bundle requests only localhost transport and exposes no cookies/n
   assert.doesNotMatch(header,/GM_cookie|nativeMessaging|@connect\s+\*/);
   assert.match(bundle,/const window=unsafeWindow, XMLHttpRequest=window.XMLHttpRequest, navigator=window.navigator/);
   assert.equal((header.match(/\/\/ @name /g)||[]).length,1);
+});
+
+test('linked chat observer crosses tabs only as an aggregate and sends live changes without waiting for a full heartbeat',async()=>{
+  const w=world();w.paired();w.page();const chat=w.page({chat:true});await flush();
+  const exchanges=()=>w.requests.filter(x=>x.url.endsWith('/exchange')).map(x=>JSON.parse(x.data));
+  await w.advance(2000);
+  const baseline=exchanges().at(-1).chat;
+  assert.ok(baseline);assert.equal(baseline.count,1);assert.equal(baseline.change,0);
+  const owner=exchanges().at(-1).clientId;
+  await w.advance(100);chat.updateChat(102,2);
+  await w.advance(180);
+  const fresh=exchanges().at(-1);assert.equal(fresh.clientId,owner);assert.equal(fresh.chat.count,2);assert.equal(fresh.chat.change,1);
+  assert.doesNotMatch(JSON.stringify(fresh.chat),/chat15|authorId|messageId/);
+  await w.advance(100);chat.updateChat(103,3,true);await w.advance(2000);
+  const muted=exchanges().at(-1).chat;assert.equal(muted.count,0);assert.equal(muted.change,1);
 });
