@@ -899,8 +899,7 @@
   const chatPaletteStore='chatPalette';
   const chatPaletteAttr='data-betterbitrix-chat-palette';
   const normalizeChatPalette=value=>{
-    if(value==='discord') return 'discord';
-    return value==='graphite' || value==='mint' ? 'graphite' : 'classic';
+    return value==='graphite' || value==='discord' || value==='mint' ? value : 'classic';
   };
   const readChatPalette=()=>normalizeChatPalette(read(chatPaletteStore));
   let darkChatEnabled=read(chatThemeStore)==='dark';
@@ -936,14 +935,43 @@
     --bb-gif-border:var(--bb-chat-border);--bb-gif-text:var(--bb-chat-text);
     --bb-alt-muted-counter:#4b4e5a;--bb-alt-muted-counter-ink:#f2f3f5;
   `;
-  const chatPalettes={graphite:graphitePaletteCss,discord:discordPaletteCss};
+  const mintPaletteCss=`
+    --bb-chat-bg:#0d141b;--bb-chat-panel:#192e31;--bb-chat-raised:#223b3e;--bb-chat-hover:#2b484a;
+    --bb-chat-in:#22343d;--bb-chat-out:#27534e;--bb-chat-selected:#2d5652;
+    --bb-chat-text:#f2f6f7;--bb-chat-muted:#b8ccd0;--bb-chat-border:#4c857c;--bb-chat-link:#8ff0d6;
+    --bb-chat-accent:#30665b;--bb-chat-in-line:#354b54;--bb-chat-out-line:#387064;
+    --bb-chat-quote-in:#2c444b;--bb-chat-quote-out:#34625b;--bb-chat-quote-line:#72cfba;
+    --bb-chat-quote-author:#b7f5e6;--bb-chat-scrim:#091518b8;
+    --bb-alt-action:#8ff0d6;--bb-alt-action-hover:#b1ffe9;--bb-alt-ink:#102926;
+    --bb-alt-editor-muted:var(--bb-chat-muted);--bb-alt-editor-edge:var(--bb-chat-border);
+    --bb-alt-vote-track-in:#17282f;--bb-alt-vote-track-out:#1f423e;
+    --bb-alt-vote-fill:#365851;--bb-alt-vote-selected:#3b6b60;--bb-alt-vote-selection:#294c45;
+    --bb-gif-border:var(--bb-chat-border);--bb-gif-text:var(--bb-chat-text);
+    --bb-alt-muted-counter:#3a5055;--bb-alt-muted-counter-ink:#f2f6f7;
+  `;
+  const chatPalettes={graphite:graphitePaletteCss,discord:discordPaletteCss,mint:mintPaletteCss};
   const discordRoot=`html[${chatPaletteAttr}="discord"]`;
-  const chatButtonScope=`${discordRoot} :is(.bx-im-content-chat__container,.bx-im-content-chat__textarea,.bx-im-textarea__container,.bx-im-chat-textarea__container,.bx-im-messenger__scope,.bx-im-sidebar__container,#im-chat-upload-preview-popup)`;
+  const darkRoot=`html[${chatThemeAttr}="dark"]`;
+  const nativeChatScope=':is(.bx-im-content-chat__container,.bx-im-content-chat__textarea,.bx-im-textarea__container,.bx-im-chat-textarea__container,.bx-im-messenger__scope,.bx-im-sidebar__container,#im-chat-upload-preview-popup)';
+  const chatButtonScope=`${discordRoot} ${nativeChatScope}`;
   const enabledChatButton=':not(:disabled,.--disabled,.ui-btn-disabled,[disabled],[aria-disabled="true"])';
   const chatSendButton=`${chatButtonScope} .bx-im-elements-send-button${enabledChatButton}`;
   const chatAccentButton=`${chatButtonScope} :is(.ui-btn-primary,.ui-btn-primary-dark,.bx-im-button__container:is(.--color-primary,.--color-primary-light))${enabledChatButton}`;
-  // A monochrome glyph avoids baking the native blue sprite into the themed send button.
-  const discordSendGlyph='url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27white%27 stroke-width=%271.7%27 stroke-linejoin=%27round%27 stroke-linecap=%27round%27%3E%3Cpath d=%27M21 3 3 10l8 3 3 8 7-18ZM21 3 11 13%27/%3E%3C/svg%3E")';
+  const disabledChatSend=`${darkRoot} ${nativeChatScope} .bx-im-elements-send-button:is(:disabled,.--disabled,[disabled],[aria-disabled="true"])`;
+  const videoCall=`${darkRoot} .bx-call-chat-header-call-button__container${enabledChatButton}:not(.--active,.--calling,.--ringing)`;
+  const createChat=`${darkRoot} .bx-im-list-container-recent__create-chat_icon${enabledChatButton}:has(> .bx-im-list-container-recent__create-chat_icon_status.--default)`;
+  // Repaint the icon only, leaving the platform's split click targets and timings intact.
+  const nativeIcon=(path,ink)=>`url("data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${ink}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${path}"/></svg>`
+  )}")`;
+  const sendPath='M21 3 3 10l8 3 3 8 7-18ZM21 3 11 13';
+  const sendGlyph=nativeIcon(sendPath,'#fff');
+  const disabledSendGlyph=nativeIcon(sendPath,'#aeb8c8');
+  const nativeGlyphs=ink=>`
+    --bb-chat-call-glyph:${nativeIcon('M3 6h12v12H3zM15 10l6-4v12l-6-4',ink)};
+    --bb-chat-chevron-glyph:${nativeIcon('m7 10 5 5 5-5',ink)};
+    --bb-chat-new-glyph:${nativeIcon('M12 5v14M5 12h14',ink)};
+  `;
 
   // Poll creation lives in its own same-origin side-panel document.
   const pollEditorPath='/bitrix/components/bitrix/voting.im.edit/slider.php';
@@ -1061,8 +1089,11 @@
           --bb-chat-error:#552f40;--bb-chat-error-text:#ffa9ba;--bb-chat-warn:#ffd394;
           --bb-chat-scrim:#09111bb8;
           --bb-gif-scheme:dark;--bb-gif-border:#3a4b60;--bb-gif-text:#eef6ff;--bb-gif-shadow:#06101a70;
+          ${nativeGlyphs('#fff')}
         }
         ${Object.entries(chatPalettes).map(([name,css])=>`html[${chatThemeAttr}="dark"][${chatPaletteAttr}="${name}"] {${css}}`).join('\n')}
+        ${darkRoot}[${chatPaletteAttr}="graphite"] {${nativeGlyphs('#1b2639')}}
+        ${darkRoot}[${chatPaletteAttr}="mint"] {${nativeGlyphs('#102926')}}
         /* Recolor native accent actions only inside the chat or a chat popup.
            No hit areas, event handlers or disabled states are replaced. */
         ${chatAccentButton},${chatSendButton} {
@@ -1083,7 +1114,7 @@
           -webkit-text-fill-color:currentColor!important;
         }
         ${chatSendButton} {
-          background-image:${discordSendGlyph}!important;
+          background-image:${sendGlyph}!important;
           background-position:center!important;
           background-repeat:no-repeat!important;
           background-size:min(64%,19px) auto!important;
@@ -1099,8 +1130,64 @@
         ${chatAccentButton}:focus-visible,${chatSendButton}:focus-visible {
           outline:2px solid var(--bb-chat-link)!important;outline-offset:2px;
         }
-        ${discordRoot} .bx-im-list-container-recent__create-chat_icon {
-          --ui-icon-set__icon-color:var(--bb-chat-link);color:var(--bb-chat-link)!important;
+        /* Use the palette for the remaining native controls, including disabled Send.
+           Keep compact-list visibility and all non-default call/create states native. */
+        ${disabledChatSend} {
+          background-color:var(--bb-chat-raised)!important;
+          border-color:var(--bb-chat-border)!important;
+          background-image:${disabledSendGlyph}!important;
+          background-position:center!important;background-repeat:no-repeat!important;
+          background-size:min(64%,19px) auto!important;
+          color:var(--bb-chat-muted)!important;
+          opacity:1!important;
+        }
+        ${disabledChatSend}::before,${disabledChatSend}::after {visibility:hidden!important;}
+        ${videoCall},${createChat} {
+          --ui-icon-set__icon-color:var(--bb-alt-ink,#fff);
+          background-color:var(--bb-alt-action,var(--bb-chat-accent))!important;
+          border-color:var(--bb-alt-action,var(--bb-chat-accent))!important;
+          color:var(--bb-alt-ink,#fff)!important;
+        }
+        ${videoCall}:hover,${createChat}:hover {
+          background-color:var(--bb-alt-action-hover,var(--bb-chat-accent-hover))!important;
+          border-color:var(--bb-alt-action-hover,var(--bb-chat-accent-hover))!important;
+        }
+        ${videoCall}:focus-visible,${createChat}:focus-visible {
+          outline:2px solid var(--bb-chat-link)!important;outline-offset:2px;
+        }
+        ${videoCall} {
+          background-image:none!important;
+        }
+        ${videoCall} .bx-call-chat-header-call-button__text {
+          color:inherit!important;-webkit-text-fill-color:currentColor!important;
+        }
+        ${videoCall} .bx-call-chat-header-call-button__separator {
+          background-color:color-mix(in srgb,currentColor 38%,transparent)!important;
+        }
+        ${videoCall} .bx-call-chat-header-call-button__chevron_container:hover {
+          background-color:color-mix(in srgb,currentColor 12%,transparent)!important;
+        }
+        ${videoCall} :is(.bx-call-chat-header-call-button__icon,.bx-call-chat-header-call-button__chevron),${createChat} {
+          background-position:center!important;background-repeat:no-repeat!important;
+        }
+        ${videoCall} .bx-call-chat-header-call-button__icon {
+          background-image:var(--bb-chat-call-glyph)!important;background-size:min(92%,18px) auto!important;
+        }
+        ${videoCall} .bx-call-chat-header-call-button__chevron {
+          background-image:var(--bb-chat-chevron-glyph)!important;background-size:min(92%,14px) auto!important;
+        }
+        ${createChat} {
+          background-image:var(--bb-chat-new-glyph)!important;background-size:min(68%,18px) auto!important;
+        }
+        ${createChat} > .bx-im-list-container-recent__create-chat_icon_status.--default {
+          background:transparent!important;
+        }
+        ${videoCall} :is(.bx-call-chat-header-call-button__icon,.bx-call-chat-header-call-button__chevron)::before,
+        ${videoCall} :is(.bx-call-chat-header-call-button__icon,.bx-call-chat-header-call-button__chevron)::after,
+        ${createChat}::before,${createChat}::after,
+        ${createChat} > .bx-im-list-container-recent__create-chat_icon_status.--default::before,
+        ${createChat} > .bx-im-list-container-recent__create-chat_icon_status.--default::after {
+          visibility:hidden!important;
         }
         ${discordRoot} .bx-im-dialog-chat__float-button_icon {
           color:var(--bb-chat-link)!important;
@@ -1815,7 +1902,7 @@
       <div class="meetings aux" id="meetingsPane" hidden><div class="meetings-head"><span>Созвоны сегодня</span><button id="refreshMeetings" title="Обновить календарь">↻</button></div><div class="meetings-status" id="meetingsStatus"></div><div class="meetings-list" id="meetingsList"></div></div>
       <div class="settings aux" id="settingsPane" hidden>
         <label class="field-label" for="chatPalette">Палитра тёмной темы</label>
-        <select id="chatPalette"><option value="classic">Основная</option><option value="graphite">Графит</option><option value="discord">Discord</option></select>
+        <select id="chatPalette"><option value="classic">Основная</option><option value="graphite">Графит</option><option value="discord">Discord</option><option value="mint">Мятная</option></select>
         <div class="hint">Луна включает выбранную палитру, солнце возвращает штатную тему Битрикса.</div>
         <div class="resolve" id="resolve" hidden><div class="hint">Сначала проверь журнал времени в задаче.</div><div class="row"><button id="exists">Проверил: записано</button><button id="absent">Проверил: записи нет</button></div></div>
         <div class="chosen" id="selected"></div>

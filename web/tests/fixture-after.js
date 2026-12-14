@@ -803,7 +803,8 @@
     check(palette.value==='classic','classic remains the default for people who never chose a palette');
     localStorage.setItem(paletteKey, JSON.stringify('mint'));
     window.dispatchEvent(new StorageEvent('storage',{key:paletteKey}));
-    check(palette.value==='graphite' && isGraphite(),'old Mint selection loads the Graphite palette');
+    check(palette.value==='mint' && themeBackground('header')==='rgb(25, 46, 49)',
+      'an existing Mint preference now loads the restored Mint palette');
     applyPalette('classic');
     check(themeBackground('header')==='rgb(26, 40, 54)', 'selecting classic immediately restores the original base');
     applyPalette('graphite');
@@ -887,9 +888,10 @@
       contrast(getComputedStyle(nativeChatPrimary.firstElementChild).color,blurple)>=4.5 &&
       contrast(foreground('portal-rich-link'),themeBackground('outgoing'))>=4.5 &&
       contrast(foreground('out-time'),themeBackground('outgoing'))>=4.5 &&
-      nativeChatDisabled.disabled && nativeControlBg(nativeChatDisabled)===originalBlue &&
+      nativeChatDisabled.disabled && nativeControlBg(nativeChatDisabled)==='rgb(56, 58, 64)' &&
+      getComputedStyle(nativeChatDisabled).backgroundImage.includes('data:image/svg+xml') &&
       nativeControlBg(unrelatedPrimary)===originalBlue,
-      'Discord recolors only enabled accent buttons in chat, preserves the send glyph, and keeps text readable');
+      'Discord distinguishes disabled Send from active chat actions and keeps text readable');
     nativeChatSend.click();
     check(nativeControlsClicks===1,'the recolored send button still uses the original click target');
     const discordCheck=getComputedStyle(pollFixture.querySelector('.vote__answer.--selected .vote__answer-text'),'::before');
@@ -901,6 +903,62 @@
     check(nativeControlBg(nativeChatSend)===originalBlue && palette.value==='discord','native appearance returns without forgetting Discord');
     themeToggle.click();
     check(nativeControlBg(nativeChatSend)===blurple,'moon remembers Discord and restores native button styling');
+
+    const testButtons=document.createElement('div');
+    testButtons.className='bx-im-textarea__container';
+    testButtons.innerHTML='<div title="Отправить сообщение (Enter)" class="bx-im-elements-send-button --disabled --user" style="background:#2fc6f6"></div>'+
+      '<div class="bx-call-pulse-animation__container"><div class="--ui-context-content-light bx-call-chat-header-call-button__scope bx-call-chat-header-call-button__container" style="background:#2fc6f6">'+
+      '<div class="bx-call-chat-header-call-button__icon"></div><div class="bx-call-chat-header-call-button__text">Видеозвонок</div>'+
+      '<div class="bx-call-chat-header-call-button__separator"></div><div class="bx-call-chat-header-call-button__chevron_container">'+
+      '<div class="bx-call-chat-header-call-button__chevron"></div></div></div></div>'+
+      '<div class="bx-im-list-container-recent__create-chat_icon" style="background:#2fc6f6"><div class="bx-im-list-container-recent__create-chat_icon_status --default"></div></div>';
+    document.body.append(testButtons);
+    const [portalSend,pulse,createChat]=testButtons.children;
+    const call=pulse.firstElementChild, [camera,callLabel,,callMenu]=call.children;
+    const chevron=callMenu.firstElementChild;
+    const glyph=node=>getComputedStyle(node).backgroundImage.includes('data:image/svg+xml');
+    const cases=[
+      ['classic','rgb(36, 55, 74)','rgb(50, 98, 139)'],
+      ['graphite','rgb(41, 46, 55)',rgb.action],
+      ['discord','rgb(56, 58, 64)',blurple],
+      ['mint','rgb(34, 59, 62)','rgb(143, 240, 214)']
+    ];
+    for(const [name,disabledColor,actionColor] of cases){
+      applyPalette(name);
+      check(nativeControlBg(portalSend)===disabledColor && portalSend.classList.contains('--disabled') &&
+        nativeControlBg(call)===actionColor && nativeControlBg(createChat)===actionColor &&
+        [portalSend,camera,chevron,createChat].every(glyph) &&
+        contrast(getComputedStyle(callLabel).color,actionColor)>=4.5,
+        name+' themes all three native controls using portal markup and keeps their icons and text legible');
+    }
+    let clickTargets=[];
+    camera.addEventListener('click',()=>clickTargets.push('call'));
+    callMenu.addEventListener('click',()=>clickTargets.push('call menu'));
+    createChat.addEventListener('click',()=>clickTargets.push('new chat'));
+    camera.click(); chevron.click(); createChat.firstElementChild.click();
+    check(clickTargets.join(',')==='call,call menu,new chat','camera, call dropdown and new chat retain separate native targets');
+    call.classList.add('--calling');
+    createChat.firstElementChild.classList.replace('--default','--loading');
+    check(nativeControlBg(call)===originalBlue && nativeControlBg(createChat)===originalBlue,
+      'non-default call and create-chat indicators keep the portal appearance');
+    call.classList.remove('--calling');
+    createChat.firstElementChild.classList.replace('--loading','--default');
+    const mintPanel='rgb(25, 46, 49)';
+    check(themeBackground('header')===mintPanel && getComputedStyle(modal).backgroundColor===mintPanel &&
+      getComputedStyle(timer.querySelector('.details')).backgroundColor===mintPanel &&
+      nativeControlBg(reactionFixture)===mintPanel &&
+      [upload,smiles,themeElement('file-popup')].every(node=>nativeControlBg(node)===mintPanel) &&
+      sliderCss(resultSlider,'.vote-result__wrapper').backgroundColor===mintPanel &&
+      sliderCss(pollSlider,'.vote-creation-form__questions').backgroundColor===mintPanel &&
+      gifRoots.every(shadow=>nativeControlBg(shadow.querySelector('.panel'))===mintPanel) &&
+      contrast(foreground('portal-rich-link'),themeBackground('outgoing'))>=4.5,
+      'the restored Mint palette covers editor, settings, GIF, chat popups, polls and links');
+    themeToggle.click();
+    check([portalSend,call,createChat].every(node=>nativeControlBg(node)===originalBlue && !glyph(node)) &&
+      !glyph(camera) && palette.value==='mint', 'switching off dark mode restores all three native controls');
+    themeToggle.click();
+    check(nativeControlBg(call)==='rgb(143, 240, 214)', 'the moon restores the selected Mint palette');
+    testButtons.remove();
     nativeControls.remove(); unrelatedPrimary.remove();
 
     applyPalette('classic');
