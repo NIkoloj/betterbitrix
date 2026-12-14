@@ -970,7 +970,6 @@
   const chatSendButton=`${chatButtonScope} .bx-im-elements-send-button${enabledChatButton}`;
   const chatAccentButton=`${chatButtonScope} :is(.ui-btn-primary,.ui-btn-primary-dark,.bx-im-button__container:is(.--color-primary,.--color-primary-light))${enabledChatButton}`;
   const disabledChatSend=`${darkRoot} ${nativeChatScope} .bx-im-elements-send-button:is(:disabled,.--disabled,[disabled],[aria-disabled="true"])`;
-  const videoCall=`${darkRoot} .bx-call-chat-header-call-button__container${enabledChatButton}:not(.--active,.--calling,.--ringing)`;
   const createChat=`${darkRoot} .bx-im-list-container-recent__create-chat_icon${enabledChatButton}:has(> .bx-im-list-container-recent__create-chat_icon_status.--default)`;
   // Repaint the icon only, leaving the platform's split click targets and timings intact.
   const nativeIcon=(path,ink)=>`url("data:image/svg+xml,${encodeURIComponent(
@@ -980,8 +979,6 @@
   const sendGlyph=nativeIcon(sendPath,'#fff');
   const disabledSendGlyph=nativeIcon(sendPath,'#aeb8c8');
   const nativeGlyphs=ink=>`
-    --bb-chat-call-glyph:${nativeIcon('M3 6h12v12H3zM15 10l6-4v12l-6-4',ink)};
-    --bb-chat-chevron-glyph:${nativeIcon('m7 10 5 5 5-5',ink)};
     --bb-chat-new-glyph:${nativeIcon('M12 5v14M5 12h14',ink)};
   `;
 
@@ -1143,7 +1140,7 @@
           outline:2px solid var(--bb-chat-link)!important;outline-offset:2px;
         }
         /* Use the palette for the remaining native controls, including disabled Send.
-           Keep compact-list visibility and all non-default call/create states native. */
+           Keep compact-list visibility and non-default create states native. */
         ${disabledChatSend} {
           background-color:var(--bb-chat-raised)!important;
           border-color:var(--bb-chat-border)!important;
@@ -1154,48 +1151,26 @@
           opacity:1!important;
         }
         ${disabledChatSend}::before,${disabledChatSend}::after {visibility:hidden!important;}
-        ${videoCall},${createChat} {
+        ${createChat} {
           --ui-icon-set__icon-color:var(--bb-alt-ink,#fff);
           background-color:var(--bb-alt-action,var(--bb-chat-accent))!important;
           border-color:var(--bb-alt-action,var(--bb-chat-accent))!important;
           color:var(--bb-alt-ink,#fff)!important;
         }
-        ${videoCall}:hover,${createChat}:hover {
+        ${createChat}:hover {
           background-color:var(--bb-alt-action-hover,var(--bb-chat-accent-hover))!important;
           border-color:var(--bb-alt-action-hover,var(--bb-chat-accent-hover))!important;
         }
-        ${videoCall}:focus-visible,${createChat}:focus-visible {
+        ${createChat}:focus-visible {
           outline:2px solid var(--bb-chat-link)!important;outline-offset:2px;
-        }
-        ${videoCall} {
-          background-image:none!important;
-        }
-        ${videoCall} .bx-call-chat-header-call-button__text {
-          color:inherit!important;-webkit-text-fill-color:currentColor!important;
-        }
-        ${videoCall} .bx-call-chat-header-call-button__separator {
-          background-color:color-mix(in srgb,currentColor 38%,transparent)!important;
-        }
-        ${videoCall} .bx-call-chat-header-call-button__chevron_container:hover {
-          background-color:color-mix(in srgb,currentColor 12%,transparent)!important;
-        }
-        ${videoCall} :is(.bx-call-chat-header-call-button__icon,.bx-call-chat-header-call-button__chevron),${createChat} {
-          background-position:center!important;background-repeat:no-repeat!important;
-        }
-        ${videoCall} .bx-call-chat-header-call-button__icon {
-          background-image:var(--bb-chat-call-glyph)!important;background-size:min(92%,18px) auto!important;
-        }
-        ${videoCall} .bx-call-chat-header-call-button__chevron {
-          background-image:var(--bb-chat-chevron-glyph)!important;background-size:min(92%,14px) auto!important;
         }
         ${createChat} {
           background-image:var(--bb-chat-new-glyph)!important;background-size:min(68%,18px) auto!important;
+          background-position:center!important;background-repeat:no-repeat!important;
         }
         ${createChat} > .bx-im-list-container-recent__create-chat_icon_status.--default {
           background:transparent!important;
         }
-        ${videoCall} :is(.bx-call-chat-header-call-button__icon,.bx-call-chat-header-call-button__chevron)::before,
-        ${videoCall} :is(.bx-call-chat-header-call-button__icon,.bx-call-chat-header-call-button__chevron)::after,
         ${createChat}::before,${createChat}::after,
         ${createChat} > .bx-im-list-container-recent__create-chat_icon_status.--default::before,
         ${createChat} > .bx-im-list-container-recent__create-chat_icon_status.--default::after {
@@ -1686,6 +1661,11 @@
     const cleanHeader='html[data-betterbitrix-clean-chat-header] '+chatHeaderSelector;
     const track=cleanHeader+` :is(${nativeTrackSelector},${trackShortcutSelector})`;
     style.textContent=`
+      /* Hide only the call launcher and its dedicated pulse wrapper, independent of the palette and clean-header setting. */
+      .bx-call-chat-header-call-button__container,
+      .bx-call-pulse-animation__container:has(> .bx-call-chat-header-call-button__container) {
+        display:none!important;
+      }
       ${cleanHeader} :is(
         #chat-menu #chat-menu_chat,.main-buttons-box:has(> #chat-menu) > #chat-menu_more_button,
         #air-header-search,.air-header__search,

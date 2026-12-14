@@ -914,8 +914,9 @@
       '<div class="bx-im-list-container-recent__create-chat_icon" style="background:#2fc6f6"><div class="bx-im-list-container-recent__create-chat_icon_status --default"></div></div>';
     document.body.append(testButtons);
     const [portalSend,pulse,createChat]=testButtons.children;
-    const call=pulse.firstElementChild, [camera,callLabel,,callMenu]=call.children;
-    const chevron=callMenu.firstElementChild;
+    const call=pulse.firstElementChild;
+    const hiddenCall=(wrapper,target)=>getComputedStyle(wrapper).display==='none' &&
+      getComputedStyle(target).display==='none' && !wrapper.getClientRects().length;
     const glyph=node=>getComputedStyle(node).backgroundImage.includes('data:image/svg+xml');
     const cases=[
       ['classic','rgb(36, 55, 74)','rgb(50, 98, 139)'],
@@ -926,22 +927,15 @@
     for(const [name,disabledColor,actionColor] of cases){
       applyPalette(name);
       check(nativeControlBg(portalSend)===disabledColor && portalSend.classList.contains('--disabled') &&
-        nativeControlBg(call)===actionColor && nativeControlBg(createChat)===actionColor &&
-        [portalSend,camera,chevron,createChat].every(glyph) &&
-        contrast(getComputedStyle(callLabel).color,actionColor)>=4.5,
-        name+' themes all three native controls using portal markup and keeps their icons and text legible');
+        nativeControlBg(createChat)===actionColor && [portalSend,createChat].every(glyph) &&
+        hiddenCall(pulse,call), name+' hides the call launcher and styles the remaining native controls');
     }
-    let clickTargets=[];
-    camera.addEventListener('click',()=>clickTargets.push('call'));
-    callMenu.addEventListener('click',()=>clickTargets.push('call menu'));
-    createChat.addEventListener('click',()=>clickTargets.push('new chat'));
-    camera.click(); chevron.click(); createChat.firstElementChild.click();
-    check(clickTargets.join(',')==='call,call menu,new chat','camera, call dropdown and new chat retain separate native targets');
-    call.classList.add('--calling');
+    let createClicks=0;
+    createChat.addEventListener('click',()=>createClicks++);
+    createChat.firstElementChild.click();
+    check(createClicks===1,'new chat preserves its native click target');
     createChat.firstElementChild.classList.replace('--default','--loading');
-    check(nativeControlBg(call)===originalBlue && nativeControlBg(createChat)===originalBlue,
-      'non-default call and create-chat indicators keep the portal appearance');
-    call.classList.remove('--calling');
+    check(nativeControlBg(createChat)===originalBlue,'non-default create-chat indicators keep the portal appearance');
     createChat.firstElementChild.classList.replace('--loading','--default');
     const mintPanel='rgb(25, 46, 49)';
     check(themeBackground('header')===mintPanel && getComputedStyle(modal).backgroundColor===mintPanel &&
@@ -954,10 +948,23 @@
       contrast(foreground('portal-rich-link'),themeBackground('outgoing'))>=4.5,
       'the restored Mint palette covers editor, settings, GIF, chat popups, polls and links');
     themeToggle.click();
-    check([portalSend,call,createChat].every(node=>nativeControlBg(node)===originalBlue && !glyph(node)) &&
-      !glyph(camera) && palette.value==='mint', 'switching off dark mode restores all three native controls');
+    check([portalSend,createChat].every(node=>nativeControlBg(node)===originalBlue && !glyph(node)) &&
+      hiddenCall(pulse,call) && palette.value==='mint', 'native mode restores colors while keeping the call launcher hidden');
+    const replacementPulse=pulse.cloneNode(true);
+    pulse.replaceWith(replacementPulse);
+    const unrelatedPulse=document.createElement('div');
+    unrelatedPulse.className='bx-call-pulse-animation__container';
+    unrelatedPulse.innerHTML='<button type="button">Other call control</button>';
+    testButtons.append(unrelatedPulse);
+    const cleanWas=clean.checked;
+    clean.checked=false; clean.dispatchEvent(new Event('change',{bubbles:true}));
+    check(hiddenCall(replacementPulse,replacementPulse.firstElementChild) &&
+      getComputedStyle(unrelatedPulse).display!=='none' &&
+      getComputedStyle(timer.querySelector('#daily')).display!=='none',
+      'a dynamically recreated launcher stays hidden with the clean header off, while other call controls are visible');
+    clean.checked=cleanWas;clean.dispatchEvent(new Event('change',{bubbles:true}));
     themeToggle.click();
-    check(nativeControlBg(call)==='rgb(143, 240, 214)', 'the moon restores the selected Mint palette');
+    check(nativeControlBg(createChat)==='rgb(143, 240, 214)', 'the moon restores the selected Mint palette');
     testButtons.remove();
     nativeControls.remove(); unrelatedPrimary.remove();
 
