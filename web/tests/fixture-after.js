@@ -859,6 +859,50 @@
       'sun restores the native theme and keeps the palette preference');
     themeToggle.click();
     check(isGraphite(),'moon reuses the saved graphite palette');
+    const nativeControls=document.createElement('div');
+    nativeControls.className='bx-im-textarea__container';
+    const sendMarkup='<button type="button" class="bx-im-elements-send-button --user" style="background-color:#2fc6f6"';
+    nativeControls.innerHTML=sendMarkup+' aria-label="Native send"></button>'+sendMarkup+
+      ' disabled aria-label="Disabled send"></button><button type="button" class="ui-btn ui-btn-primary" style="background-color:#2fc6f6">'+
+      '<span class="ui-btn-text">Continue</span></button>';
+    native.closest('.bx-im-content-chat__container')?.append(nativeControls);
+    if(!nativeControls.isConnected)document.body.append(nativeControls);
+    const [nativeChatSend,nativeChatDisabled,nativeChatPrimary]=nativeControls.children;
+    const unrelatedPrimary=document.createElement('button');
+    unrelatedPrimary.className='ui-btn ui-btn-primary';unrelatedPrimary.style.backgroundColor='#2fc6f6';
+    document.body.append(unrelatedPrimary);
+    const nativeControlBg=node=>getComputedStyle(node).backgroundColor;
+    const originalBlue='rgb(47, 198, 246)', blurple='rgb(88, 101, 242)', discordPanel='rgb(43, 45, 49)';
+    let nativeControlsClicks=0; nativeChatSend.addEventListener('click',()=>nativeControlsClicks++);
+    check(nativeControlBg(nativeChatSend)===originalBlue,'Graphite does not override native Bitrix action buttons');
+    applyPalette('discord');
+    check(JSON.parse(localStorage.getItem(paletteKey))==='discord' && themeBackground('chat')==='rgb(49, 51, 56)' &&
+      themeBackground('header')===discordPanel && getComputedStyle(modal).backgroundColor===discordPanel &&
+      getComputedStyle(timer.querySelector('.details')).backgroundColor===discordPanel &&
+      getComputedStyle(reactionFixture).backgroundColor===discordPanel &&
+      gifRoots.every(shadow=>nativeControlBg(shadow.querySelector('.panel'))===discordPanel),
+      'Discord applies its own palette throughout chat, editor, timer, reactions and GIF controls');
+    check(nativeControlBg(nativeChatSend)===blurple && getComputedStyle(nativeChatSend).backgroundImage.includes('data:image/svg+xml') &&
+      nativeControlBg(nativeChatPrimary)===blurple && nativeControlBg(themeElement('sidebar-invite'))===blurple &&
+      contrast(getComputedStyle(nativeChatPrimary.firstElementChild).color,blurple)>=4.5 &&
+      contrast(foreground('portal-rich-link'),themeBackground('outgoing'))>=4.5 &&
+      contrast(foreground('out-time'),themeBackground('outgoing'))>=4.5 &&
+      nativeChatDisabled.disabled && nativeControlBg(nativeChatDisabled)===originalBlue &&
+      nativeControlBg(unrelatedPrimary)===originalBlue,
+      'Discord recolors only enabled accent buttons in chat, preserves the send glyph, and keeps text readable');
+    nativeChatSend.click();
+    check(nativeControlsClicks===1,'the recolored send button still uses the original click target');
+    const discordCheck=getComputedStyle(pollFixture.querySelector('.vote__answer.--selected .vote__answer-text'),'::before');
+    check(sliderCss(resultSlider,'.vote-result__btn').backgroundColor===blurple &&
+      sliderCss(pollSlider,'.vote-creation-form__questions').backgroundColor===discordPanel &&
+      contrast(discordCheck.color,discordCheck.backgroundColor)>=4.5 && questionField.value==='Test question',
+      'both open poll sliders switch to Discord without resetting the draft');
+    themeToggle.click();
+    check(nativeControlBg(nativeChatSend)===originalBlue && palette.value==='discord','native appearance returns without forgetting Discord');
+    themeToggle.click();
+    check(nativeControlBg(nativeChatSend)===blurple,'moon remembers Discord and restores native button styling');
+    nativeControls.remove(); unrelatedPrimary.remove();
+
     applyPalette('classic');
     check(themeBackground('header')==='rgb(26, 40, 54)' &&
       sliderCss(resultSlider,'.vote-result__wrapper').backgroundColor==='rgb(26, 40, 54)' &&

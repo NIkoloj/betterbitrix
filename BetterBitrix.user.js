@@ -910,14 +910,15 @@
   const chatThemeStore='chatTheme';
   const chatPaletteStore='chatPalette';
   const chatPaletteAttr='data-betterbitrix-chat-palette';
-  const readChatPalette=()=>{
-    const saved=read(chatPaletteStore);
-    return saved==='graphite' || saved==='mint' ? 'graphite' : 'classic';
+  const normalizeChatPalette=value=>{
+    if(value==='discord') return 'discord';
+    return value==='graphite' || value==='mint' ? 'graphite' : 'classic';
   };
+  const readChatPalette=()=>normalizeChatPalette(read(chatPaletteStore));
   let darkChatEnabled=read(chatThemeStore)==='dark';
   let chatPalette=readChatPalette();
   // Shared by the top document, shadow-root controls and separate poll sliders.
-  // The base dark stylesheet stays in place; Mint only supplies color tokens.
+  // Alternative palettes share the base dark selectors and only supply color tokens.
   const graphitePaletteCss=`
     --bb-chat-bg:#15171c;--bb-chat-panel:#202329;--bb-chat-raised:#292e37;--bb-chat-hover:#333b48;
     --bb-chat-in:#2c313a;--bb-chat-out:#34425b;--bb-chat-selected:#38465d;
@@ -932,6 +933,29 @@
     --bb-gif-border:var(--bb-chat-border);--bb-gif-text:var(--bb-chat-text);
     --bb-alt-muted-counter:#495265;--bb-alt-muted-counter-ink:#edf0f6;
   `;
+
+  const discordPaletteCss=`
+    --bb-chat-bg:#313338;--bb-chat-panel:#2b2d31;--bb-chat-raised:#383a40;--bb-chat-hover:#41444d;
+    --bb-chat-in:#383a40;--bb-chat-out:#3b4055;--bb-chat-selected:#434967;
+    --bb-chat-text:#f2f3f5;--bb-chat-muted:#c0c3cc;--bb-chat-border:#686d7c;--bb-chat-link:#c2c9ff;
+    --bb-chat-accent:#4552d5;--bb-chat-in-line:#494c57;--bb-chat-out-line:#565c79;
+    --bb-chat-quote-in:#2b2d31;--bb-chat-quote-out:#30354b;--bb-chat-quote-line:#929cff;
+    --bb-chat-quote-author:#e0e3ff;--bb-chat-scrim:#14151bb8;--bb-poll-check-ink:#222646;
+    --bb-alt-action:#5865f2;--bb-alt-action-hover:#4552d5;--bb-alt-ink:#fff;
+    --bb-alt-editor-muted:var(--bb-chat-muted);--bb-alt-editor-edge:var(--bb-chat-border);
+    --bb-alt-vote-track-in:#2b2d31;--bb-alt-vote-track-out:#30354b;
+    --bb-alt-vote-fill:#454c72;--bb-alt-vote-selected:#4c5695;--bb-alt-vote-selection:#41486b;
+    --bb-gif-border:var(--bb-chat-border);--bb-gif-text:var(--bb-chat-text);
+    --bb-alt-muted-counter:#4b4e5a;--bb-alt-muted-counter-ink:#f2f3f5;
+  `;
+  const chatPalettes={graphite:graphitePaletteCss,discord:discordPaletteCss};
+  const discordRoot=`html[${chatPaletteAttr}="discord"]`;
+  const chatButtonScope=`${discordRoot} :is(.bx-im-content-chat__container,.bx-im-content-chat__textarea,.bx-im-textarea__container,.bx-im-chat-textarea__container,.bx-im-messenger__scope,.bx-im-sidebar__container,#im-chat-upload-preview-popup)`;
+  const enabledChatButton=':not(:disabled,.--disabled,.ui-btn-disabled,[disabled],[aria-disabled="true"])';
+  const chatSendButton=`${chatButtonScope} .bx-im-elements-send-button${enabledChatButton}`;
+  const chatAccentButton=`${chatButtonScope} :is(.ui-btn-primary,.ui-btn-primary-dark,.bx-im-button__container:is(.--color-primary,.--color-primary-light))${enabledChatButton}`;
+  // A monochrome glyph avoids baking the native blue sprite into the themed send button.
+  const discordSendGlyph='url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27white%27 stroke-width=%271.7%27 stroke-linejoin=%27round%27 stroke-linecap=%27round%27%3E%3Cpath d=%27M21 3 3 10l8 3 3 8 7-18ZM21 3 11 13%27/%3E%3C/svg%3E")';
 
   // Poll creation lives in its own same-origin side-panel document.
   const pollEditorPath='/bitrix/components/bitrix/voting.im.edit/slider.php';
@@ -973,6 +997,7 @@
         background-color:var(--bb-poll-field)!important;color:var(--bb-poll-text)!important;border-color:var(--bb-poll-border)!important;
       }
       .vote-creation-form-sidepanel .ui-button-panel .ui-btn-success:not(:disabled,.ui-btn-disabled,[aria-disabled=true]) {background-color:var(--bb-alt-action,#32628b)!important;color:var(--bb-alt-ink,var(--bb-poll-text))!important;border-color:var(--bb-chat-border,#6597bf)!important;}
+      .vote-creation-form-sidepanel .ui-button-panel .ui-btn-success:not(:disabled,.ui-btn-disabled,[aria-disabled=true]) .ui-btn-text {color:inherit!important;}
       .vote-creation-form-sidepanel .ui-button-panel .ui-btn:is(:disabled,.ui-btn-disabled,[aria-disabled=true]) {color:var(--bb-poll-muted)!important;opacity:.75;}
 `;
   const pollResultCss=`
@@ -1020,7 +1045,8 @@
       if(loaded.origin!==location.origin || loaded.pathname.replace(/\/$/,'')!==target.pathname.replace(/\/$/,'')) return;
       let style=doc.getElementById(pollEditorStyleId);
       if(!darkChatEnabled){style?.remove();return;}
-      const css=(result ? pollResultCss : pollEditorCss)+(chatPalette==='graphite' ? `\n:root{${graphitePaletteCss}}` : '');
+      const palette=chatPalettes[chatPalette];
+      const css=(result ? pollResultCss : pollEditorCss)+(palette ? `\n:root{${palette}}` : '');
       if(!style){
         style=doc.createElement('style');style.id=pollEditorStyleId;style.textContent=css;
         (doc.head || doc.documentElement).append(style);
@@ -1048,15 +1074,57 @@
           --bb-chat-scrim:#09111bb8;
           --bb-gif-scheme:dark;--bb-gif-border:#3a4b60;--bb-gif-text:#eef6ff;--bb-gif-shadow:#06101a70;
         }
-        html[${chatThemeAttr}="dark"][${chatPaletteAttr}="graphite"] {${graphitePaletteCss}}
-        html[${chatPaletteAttr}="graphite"] .app__header .air-header#header:has(#chat-menu) {
+        ${Object.entries(chatPalettes).map(([name,css])=>`html[${chatThemeAttr}="dark"][${chatPaletteAttr}="${name}"] {${css}}`).join('\n')}
+        /* Recolor native accent actions only inside the chat or a chat popup.
+           No hit areas, event handlers or disabled states are replaced. */
+        ${chatAccentButton},${chatSendButton} {
+          --ui-btn-background:var(--bb-alt-action);
+          --ui-btn-color:var(--bb-alt-ink);
+          --ui-btn-border-color:var(--bb-alt-action);
+          --ui-btn-background-hover:var(--bb-alt-action-hover);
+          --ui-icon-set__icon-color:var(--bb-alt-ink);
+          background-color:var(--bb-alt-action)!important;
+          border-color:var(--bb-alt-action)!important;
+          color:var(--bb-alt-ink)!important;
+        }
+        ${chatAccentButton} {
+          background-image:none!important;
+        }
+        ${chatAccentButton} :is(.ui-btn-text,.bx-im-button__text,.bx-im-button__icon) {
+          color:var(--bb-alt-ink)!important;
+          -webkit-text-fill-color:currentColor!important;
+        }
+        ${chatSendButton} {
+          background-image:${discordSendGlyph}!important;
+          background-position:center!important;
+          background-repeat:no-repeat!important;
+          background-size:min(64%,19px) auto!important;
+        }
+        ${chatSendButton}::before,${chatSendButton}::after {
+          /* Some on-premise builds render the blue icon in the pseudo-element. */
+          visibility:hidden!important;
+        }
+        ${chatAccentButton}:is(:hover,:active),${chatSendButton}:is(:hover,:active) {
+          background-color:var(--bb-alt-action-hover)!important;
+          border-color:var(--bb-alt-action-hover)!important;
+        }
+        ${chatAccentButton}:focus-visible,${chatSendButton}:focus-visible {
+          outline:2px solid var(--bb-chat-link)!important;outline-offset:2px;
+        }
+        ${discordRoot} .bx-im-list-container-recent__create-chat_icon {
+          --ui-icon-set__icon-color:var(--bb-chat-link);color:var(--bb-chat-link)!important;
+        }
+        ${discordRoot} .bx-im-dialog-chat__float-button_icon {
+          color:var(--bb-chat-link)!important;
+        }
+        html[${chatPaletteAttr}] .app__header .air-header#header:has(#chat-menu) {
           background:var(--bb-chat-panel)!important;
           color:var(--bb-chat-text);
         }
-        html[${chatPaletteAttr}="graphite"] .bx-im-list-recent-item__counters_wrap:not(.--muted) .bx-im-list-recent-item__counter_number {
+        html[${chatPaletteAttr}] .bx-im-list-recent-item__counters_wrap:not(.--muted) .bx-im-list-recent-item__counter_number {
           background-color:var(--bb-alt-action)!important;color:var(--bb-alt-ink)!important;
         }
-        html[${chatPaletteAttr}="graphite"] .bx-im-list-recent-item__counters_wrap.--muted .bx-im-list-recent-item__counter_number {
+        html[${chatPaletteAttr}] .bx-im-list-recent-item__counters_wrap.--muted .bx-im-list-recent-item__counter_number {
           background-color:var(--bb-alt-muted-counter)!important;color:var(--bb-chat-text)!important;
         }
         [data-betterbitrix-chat-theme="dark"] :is(.bx-im-content-chat__container,.bx-im-content-chat__content,.bx-im-content-default-chat__container,.bx-im-dialog-chat__block,.bx-im-dialog-chat__scroll-container,.bx-im-content-chat__background,.bx-im-background__container,.bx-im-chat-background,.bx-im-messenger__background) {
@@ -1196,7 +1264,7 @@
         [data-betterbitrix-chat-theme="dark"] .bx-im-chat__vote-container .vote__answers.--voted .vote__answer.--selected .vote__answer-text::before {
           content:"✓" / "";display:inline-grid;place-items:center;vertical-align:middle;
           width:1.2em;height:1.2em;margin-inline-end:.5em;border-radius:50%;
-          color:var(--bb-alt-ink,#0e1621)!important;background-color:var(--bb-chat-link);font-weight:700;line-height:1;
+          color:var(--bb-poll-check-ink,var(--bb-alt-ink,#0e1621))!important;background-color:var(--bb-chat-link);font-weight:700;line-height:1;
         }
         /* Bitrix assigns its own foreground to message wrappers, not just the bubble itself. */
         [data-betterbitrix-chat-theme="dark"] :is(.bx-im-message-default__container,.bx-im-message-default__content,.bx-im-message-default__text,.bx-im-message-base__text) {
@@ -1494,14 +1562,14 @@
     }
     if(darkChatEnabled) root.setAttribute(chatThemeAttr,'dark');
     else root.removeAttribute(chatThemeAttr);
-    if(darkChatEnabled && chatPalette==='graphite') root.setAttribute(chatPaletteAttr,'graphite');
+    if(darkChatEnabled && chatPalettes[chatPalette]) root.setAttribute(chatPaletteAttr,chatPalette);
     else root.removeAttribute(chatPaletteAttr);
     document.querySelectorAll('iframe.side-panel-iframe[src*="voting.im.edit/slider.php"],iframe.side-panel-iframe[src*="/vote-result/"]').forEach(themePollFrame);
     if(ui?.chatThemeToggle) {
       const label=darkChatEnabled ? 'Вернуть штатную тему чата' : 'Включить тёмную тему чата';
       const panelHost=ui.chatThemeToggle.getRootNode().host;
       panelHost.toggleAttribute('data-betterbitrix-dark-panel',darkChatEnabled);
-      panelHost.toggleAttribute('data-betterbitrix-alt-panel',darkChatEnabled && chatPalette==='graphite');
+      panelHost.toggleAttribute('data-betterbitrix-alt-panel',darkChatEnabled && Boolean(chatPalettes[chatPalette]));
       ui.chatThemeToggle.title=label;
       ui.chatPalette.value=chatPalette;
       ui.chatThemeToggle.setAttribute('aria-label',label);
@@ -1759,7 +1827,7 @@
       <div class="meetings aux" id="meetingsPane" hidden><div class="meetings-head"><span>Созвоны сегодня</span><button id="refreshMeetings" title="Обновить календарь">↻</button></div><div class="meetings-status" id="meetingsStatus"></div><div class="meetings-list" id="meetingsList"></div></div>
       <div class="settings aux" id="settingsPane" hidden>
         <label class="field-label" for="chatPalette">Палитра тёмной темы</label>
-        <select id="chatPalette"><option value="classic">Основная</option><option value="graphite">Графит</option></select>
+        <select id="chatPalette"><option value="classic">Основная</option><option value="graphite">Графит</option><option value="discord">Discord</option></select>
         <div class="hint">Луна включает выбранную палитру, солнце возвращает штатную тему Битрикса.</div>
         <div class="resolve" id="resolve" hidden><div class="hint">Сначала проверь журнал времени в задаче.</div><div class="row"><button id="exists">Проверил: записано</button><button id="absent">Проверил: записи нет</button></div></div>
         <div class="chosen" id="selected"></div>
@@ -1936,7 +2004,7 @@
       applyChatTheme();
     };
     ui.chatPalette.onchange=()=>{
-      chatPalette=ui.chatPalette.value==='graphite' ? 'graphite' : 'classic';
+      chatPalette=normalizeChatPalette(ui.chatPalette.value);
       try{localStorage.setItem(PREFIX+chatPaletteStore,JSON.stringify(chatPalette));}catch{/* local preference only */}
       applyChatTheme();
     };
