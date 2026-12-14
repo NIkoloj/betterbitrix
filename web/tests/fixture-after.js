@@ -792,6 +792,78 @@
     const replacementHeader = themeElement('header').cloneNode(true);
     themeElement('header').replaceWith(replacementHeader);
     check(themeBackground('header') === 'rgb(26, 40, 54)', 'replacement chat DOM is styled without remounting');
+    const palette = timer.querySelector('#chatPalette');
+    const paletteKey = timerPrefix + 'chatPalette';
+    const applyPalette = value => {
+      palette.value=value;
+      palette.dispatchEvent(new Event('change', {bubbles:true}));
+    };
+    const rgb = {bg:'rgb(21, 23, 28)',panel:'rgb(32, 35, 41)',link:'rgb(188, 204, 243)',action:'rgb(176, 192, 228)'};
+    const isGraphite = () => themeBackground('chat')===rgb.bg && themeBackground('header')===rgb.panel;
+    check(palette.value==='classic','classic remains the default for people who never chose a palette');
+    localStorage.setItem(paletteKey, JSON.stringify('mint'));
+    window.dispatchEvent(new StorageEvent('storage',{key:paletteKey}));
+    check(palette.value==='graphite' && isGraphite(),'old Mint selection loads the Graphite palette');
+    applyPalette('classic');
+    check(themeBackground('header')==='rgb(26, 40, 54)', 'selecting classic immediately restores the original base');
+    applyPalette('graphite');
+    check(JSON.parse(localStorage.getItem(paletteKey))==='graphite' && isGraphite() &&
+      themeBackground('start')===rgb.bg &&
+      getComputedStyle(timer.querySelector('.details')).backgroundColor===rgb.panel &&
+      getComputedStyle(modal).backgroundColor===rgb.panel &&
+      getComputedStyle(canvas).backgroundColor===rgb.bg,
+      'graphite is saved and matches surfaces in chat, editor, timer and the empty state');
+    check(themeBackground('incoming')==='rgb(44, 49, 58)' && themeBackground('outgoing')==='rgb(52, 66, 91)' &&
+      contrast(foreground('in-text'),themeBackground('incoming'))>=7 &&
+      contrast(foreground('out-text'),themeBackground('outgoing'))>=7 &&
+      contrast(foreground('out-time'),themeBackground('outgoing'))>=4.5 &&
+      ['portal-rich-link','native-put','native-send'].every(id=>foreground(id)===rgb.link) &&
+      contrast(rgb.link,themeBackground('outgoing'))>=4.5 &&
+      themeBackground('native-code')===rgb.bg &&
+      themeBackground('in-quote')!==themeBackground('incoming') &&
+      themeBackground('out-quote')!==themeBackground('outgoing'),
+      'graphite keeps both bubbles, timestamps, links, BBCode and quotes distinct and readable');
+    check(searchBg(results)===rgb.panel && themeBackground('sidebar-header')===rgb.panel &&
+      foreground('sidebar-link')===rgb.link && [upload,smiles,themeElement('file-popup'),reactionFixture]
+        .every(node=>getComputedStyle(node).backgroundColor===rgb.panel) &&
+      themeBackground('unrelated-popup')==='rgb(255, 255, 255)' &&
+      getComputedStyle(themeElement('upload-image')).filter==='none',
+      'graphite covers employee search, chat info, attachments and reactions without recoloring media or unrelated UI');
+    compactBadgeWrap.classList.remove('--muted');
+    check(badgeColors()[1]===rgb.action && contrast(...badgeColors())>=7,'unmuted compact counters use an accessible accent');
+    compactBadgeWrap.classList.add('--muted');
+    check(badgeColors()[1]==='rgb(73, 82, 101)' && contrast(...badgeColors())>=4.5,'muted compact counters keep a separate color');
+    check(sliderCss(pollSlider,'body').backgroundColor===rgb.bg &&
+      sliderCss(pollSlider,'.vote-creation-form__questions').borderRadius==='14px' &&
+      sliderCss(resultSlider,'.vote-result__wrapper').backgroundColor===rgb.panel &&
+      sliderCss(resultSlider,'.vote-result__btn').backgroundColor===rgb.action &&
+      !otherSlider.contentDocument.getElementById('b24-poll-editor-dark-style') && questionField.value==='Test question' &&
+      contrast(pollCss(1,'.vote__answer-percent').color,pollCss(1,'.vote__answer.--selected .vote__progress-bar-fill').backgroundColor)>=4.5 &&
+      pollLabelMark('.vote__answer.--selected .vote__answer-text').includes('✓'),
+      'graphite works on poll cards, editing and results without losing the draft or selected answer');
+    let gifRoots;
+    await waitFor(()=>{
+      gifRoots=[document.querySelector('[data-betterbitrix-gif]'),root.querySelector('[data-betterbitrix-editor-gif]')]
+        .map(host=>window.fixtureGifRoots.get(host));
+      return gifRoots.every(Boolean);
+    },'GIF shadow roots');
+    check(gifRoots.every(shadow=>{
+      const panelColor=getComputedStyle(shadow.querySelector('.panel'));
+      const action=getComputedStyle(shadow.querySelector('button[type=submit]'));
+      return panelColor.backgroundColor===rgb.panel && panelColor.colorScheme==='dark' &&
+        action.backgroundColor===rgb.action && contrast(action.color,action.backgroundColor)>=7;
+    }), 'both GIF controls share the graphite palette');
+    themeToggle.click();
+    check(palette.value==='graphite' && themeBackground('header')==='rgb(255, 255, 255)' &&
+      gifRoots.every(shadow=>getComputedStyle(shadow.querySelector('.panel')).backgroundColor==='rgb(255, 255, 255)'),
+      'sun restores the native theme and keeps the palette preference');
+    themeToggle.click();
+    check(isGraphite(),'moon reuses the saved graphite palette');
+    applyPalette('classic');
+    check(themeBackground('header')==='rgb(26, 40, 54)' &&
+      sliderCss(resultSlider,'.vote-result__wrapper').backgroundColor==='rgb(26, 40, 54)' &&
+      foreground('native-send')==='rgb(136, 203, 255)','returning to classic restores original theme in open windows');
+
     themeToggle.click();
     check(themeToggle.getAttribute('aria-pressed') === 'false' && JSON.parse(localStorage.getItem(themeKey)) === 'native' &&
       themeBackground('header') === 'rgb(255, 255, 255)' && getComputedStyle(themeElement('chat')).backgroundImage !== 'none',

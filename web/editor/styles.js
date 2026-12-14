@@ -11,6 +11,8 @@
       .template-library,.work-emoji-bar,.style-menu summary,.style-options,.settings-panel,.draft-picker summary,.draft-list,.disk-attachment,.handoff-notice {
         background:var(--bb-chat-raised,#24374a); border-color:var(--bb-chat-border,#41586d);
       }
+      .template-list > p {color:var(--bb-alt-editor-muted,#59647c);}
+      .preview {border-color:var(--bb-alt-editor-edge,#d3e6ee);}
       .template-toolbar {border-color:var(--bb-chat-border,#41586d);}
       .command-group > p,.command-palette > small,.template-status,.template-open small {color:var(--bb-chat-muted,#bdcfdf);}
       .template-status[data-error] {color:var(--bb-chat-error-text,#ffa9ba);}
@@ -32,8 +34,8 @@
       .canvas code { background:var(--bb-chat-raised,#24374a); }
       .quote { border-color:var(--bb-chat-link,#88cbff); }
       .status[data-error],button.draft-remove { color:var(--bb-chat-error-text,#ffa9ba); }
-      .primary { color:#fff; background:var(--bb-chat-accent,#32628b); border-color:var(--bb-chat-accent,#32628b); }
-      .primary:not(:disabled):hover { background:var(--bb-chat-accent-hover,#3c6b95); border-color:var(--bb-chat-accent-hover,#3c6b95); }
+      .primary { color:var(--bb-alt-ink,#fff); background:var(--bb-alt-action,var(--bb-chat-accent,#32628b)); border-color:var(--bb-alt-action,var(--bb-chat-accent,#32628b)); }
+      .primary:not(:disabled):hover { color:var(--bb-alt-ink,#fff); background:var(--bb-alt-action-hover,var(--bb-chat-accent-hover,#3c6b95)); border-color:var(--bb-alt-action-hover,var(--bb-chat-accent-hover,#3c6b95)); }
       :focus-visible { outline-color:var(--bb-chat-link,#88cbff); }
   `;
   const sheet = new CSSStyleSheet();

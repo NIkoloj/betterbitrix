@@ -78,7 +78,7 @@ async function main() {
     } else if (['/bitrix/components/bitrix/voting.im.edit/slider.php','/other-slider'].includes(url.pathname)) {
       response.writeHead(200, { 'Content-Type':'text/html; charset=utf-8' }).end(await fs.readFile(path.join(__dirname,'poll-slider.fixture.html')));
     } else if (url.pathname === '/gm-fixture.js') {
-      response.writeHead(200, {'Content-Type':'text/javascript; charset=utf-8'}).end('window.unsafeWindow=window;window.GM_getValue=(key,fallback)=>fallback;window.GM_setValue=()=>{};window.GM_deleteValue=()=>{};window.GM_xmlhttpRequest=()=>{throw Error("unexpected network in regression")};');
+      response.writeHead(200, {'Content-Type':'text/javascript; charset=utf-8'}).end('window.fixtureGifRoots=new WeakMap();const nativeAttach=Element.prototype.attachShadow;Element.prototype.attachShadow=function(options){const root=nativeAttach.call(this,options);if(this.matches("[data-betterbitrix-gif],[data-betterbitrix-editor-gif]"))window.fixtureGifRoots.set(this,root);return root;};window.unsafeWindow=window;window.GM_getValue=(key,fallback)=>fallback;window.GM_setValue=()=>{};window.GM_deleteValue=()=>{};window.GM_xmlhttpRequest=()=>{throw Error("unexpected network in regression")};');
     } else if (['/BetterBitrix.user.js', '/portable-runtime.js'].includes(url.pathname)) {
       const code = url.pathname === '/BetterBitrix.user.js' ? userscript : portable;
       const local = code.replace("const ORIGIN = 'https://b24.entgld.com';", `const ORIGIN = '${origin}';`)
