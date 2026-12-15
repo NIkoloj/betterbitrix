@@ -42,7 +42,7 @@ function render({shared=false,source,releaseHeader}={}){
   if(attr<0 || footer<attr) throw Error('Missing attribution block');
   picker=picker.slice(0,attr)+picker.slice(footer);
   edit('more,notice,attribution,generation','more,notice,generation');
-  if(!shared) edit('input,secret,erase,diskButton,status','input,secret,erase,status');
+  if(!shared) edit('input,recentToggle,secret,erase,diskButton,status','input,recentToggle,secret,erase,status');
   if(!shared) edit("    diskButton.addEventListener('click',()=>void loadDisk(m,true));\n","");
   if(!shared) edit("const id=diskAccount();if(id)GM_deleteValue(diskStore(id));GM_deleteValue(KEY);","GM_deleteValue(KEY);");
   const mark=baseline.lastIndexOf('  const GIF_PICKER_CSS');

@@ -54,6 +54,46 @@
     return /^[1-9]\d{0,14}$/.test(id) ? id : '';
   }
   const diskStore = id => 'giphy-viewer-key:' + id;
+  const hasRecents = typeof giphy.receiptUrls === 'function';
+  const recentStore = id => 'giphy-gif-recents:' + location.origin + ':' + id;
+  const metadata = new Map(), receipts = new Set();
+  let pullSource;
+  function recentItems(id = diskAccount()) {
+    if (!hasRecents || !id) return [];
+    try { return giphy.recentList(GM_getValue(recentStore(id), [])); } catch { return []; }
+  }
+  function onReceipt(params) {
+    const id = diskAccount();
+    const urls = giphy.receiptUrls(params, id);
+    if (!urls.length) return;
+    const receipt = id + ':' + params.message.id;
+    if (receipts.has(receipt)) return;
+    const old = recentItems(id), byUrl = new Map(old.map(item => [item.full, item]));
+    const added = urls.map(full => metadata.get(full) || byUrl.get(full) || {full});
+    try { GM_setValue(recentStore(id), giphy.recentList([...added, ...old])); } catch { return; }
+    receipts.add(receipt);
+    if (receipts.size > 200) receipts.delete(receipts.values().next().value);
+    if (active && !active.query && active.config.hidden) {
+      showRecents(active); position(active);
+    }
+  }
+  function watchReceipts() {
+    if (!hasRecents) return;
+    const pull = page.BX?.PULL;
+    if (pull === pullSource || typeof pull?.subscribe !== 'function') return;
+    const previous = pullSource;
+    pullSource = pull;
+    let attached = false;
+    for (const command of ['message', 'messageChat', 'messageAdd']) {
+      try {
+        pull.subscribe({moduleId:'im', command, callback(params) {
+          if (pullSource === pull) onReceipt(params);
+        }});
+        attached = true;
+      } catch { /* Older clients may expose only part of the subscription contract. */ }
+    }
+    if (!attached) pullSource = previous;
+  }
   function key() {
     try {
       const id=diskAccount();
@@ -84,10 +124,12 @@
     m.erase.hidden = !key();
     m.searchForm.hidden = visible || !key();
     m.grid.hidden = visible;
+    m.recentToggle.hidden = visible || !hasRecents || !m.query;
     m.more.hidden = visible || !m.hasMore;
     m.secret.value = '';
     if (visible) m.secret.focus();
-    else m.input.focus();
+    else if (!m.searchForm.hidden) m.input.focus();
+    else m.launch.focus();
     position(m);
   }
   function selectedChat() {
@@ -141,15 +183,20 @@
     m.grid.replaceChildren();
     m.more.hidden = true;
     m.hasMore = false;
-    m.status.textContent = key() ? 'Введите запрос, чтобы найти GIF.' : '';
+    watchReceipts();
+    const recents = showRecents(m);
     m.panel.showPopover();
     active = m;
     m.launch.setAttribute('aria-expanded', 'true');
-    configure(m, !key());
+    configure(m, !key() && !recents);
     if (!key()) void loadDisk(m,false);
   }
   function send(m, gif) {
     if (active !== m || m.sending) return;
+    if (hasRecents) {
+      metadata.set(gif.full, gif);
+      if (metadata.size > 80) metadata.delete(metadata.keys().next().value);
+    }
     if (m.editorSelect) { close(m); m.editorSelect(giphy.messageUrl(gif.full)); return; }
     const {native,dialog,pageUrl,selected,header,user,launchGeneration}=m;
     const matches=(now,was)=>!was || now?.node===was.node && now.signature===was.signature;
@@ -210,12 +257,38 @@
     };
     setTimeout(() => trySend(6), 0);
   }
+  function appendTile(m, gif) {
+    const tile = button('', 'tile');
+    tile.title = gif.title;
+    tile.setAttribute('aria-label', 'Выбрать GIF: ' + gif.title);
+    const img = el('img');
+    img.alt = '';
+    img.referrerPolicy = 'no-referrer';
+    img.loading = 'lazy';
+    img.src = gif.still;
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      tile.addEventListener('pointerenter', () => { img.src = gif.preview; });
+      tile.addEventListener('pointerleave', () => { img.src = gif.still; });
+    }
+    tile.append(img);
+    tile.addEventListener('click', () => send(m, gif));
+    m.grid.append(tile);
+  }
+  function showRecents(m) {
+    const items = recentItems();
+    m.query = ''; m.hasMore = false; m.more.hidden = true; m.recentToggle.hidden = true;
+    m.grid.replaceChildren();
+    for (const gif of items) appendTile(m, gif);
+    m.status.textContent = items.length ? 'Последние отправленные' : key() ? 'Введите запрос, чтобы найти GIF.' : '';
+    return items.length;
+  }
   function search(m, query, append = false) {
     if (!query.trim() || !key() || (append && !m.hasMore)) return;
     stop(m);
     const token = m.generation;
     const offset = append ? m.order : 0;
     m.query = query;
+    m.recentToggle.hidden = !hasRecents;
     if (!append) m.grid.replaceChildren();
     m.more.hidden = true;
     m.status.textContent = 'Ищу GIF…';
@@ -238,23 +311,7 @@
           if (res.status === 429) { done('Достигнут лимит GIPHY. Попробуйте позже.'); return; }
           if (res.status !== 200 || !Array.isArray(res.response?.data)) { done('GIPHY не ответил на запрос.'); return; }
           const results = giphy.parse(res.response);
-          for (const gif of results) {
-            const tile = button('', 'tile');
-            tile.title = gif.title;
-            tile.setAttribute('aria-label', 'Выбрать GIF: ' + gif.title);
-            const img = el('img');
-            img.alt = '';
-            img.referrerPolicy = 'no-referrer';
-            img.loading = 'lazy';
-            img.src = gif.still;
-            if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-              tile.addEventListener('pointerenter', () => { img.src = gif.preview; });
-              tile.addEventListener('pointerleave', () => { img.src = gif.still; });
-            }
-            tile.append(img);
-            tile.addEventListener('click', () => send(m, gif));
-            m.grid.append(tile);
-          }
+          for (const gif of results) appendTile(m, gif);
           m.order = offset + res.response.data.length;
           m.hasMore = results.length > 0 && m.order <= 499 && m.order < Number(res.response.pagination?.total_count);
           m.more.hidden = !m.hasMore;
@@ -287,6 +344,9 @@
     const prefs = button('⚙', 'action secondary');
     prefs.setAttribute('aria-label','Настройки GIPHY');
     header.append(el('strong','GIF'), prefs);
+    const recentToggle = button('Недавние','action secondary recent');
+    recentToggle.hidden = true;
+    header.insertBefore(recentToggle,prefs);
     const searchForm = el('form');
     const input = el('input');
     input.type='search'; input.placeholder='Найти GIF'; input.maxLength=50;
@@ -319,7 +379,7 @@
     root.append(style);
     if (!editorSelect) root.append(launch);
     root.append(panel,notice);
-    const m={host,slot,row,launch,panel,editorSelect,config,searchForm,input,secret,erase,diskButton,status,grid,more,notice,attribution,generation:0};
+    const m={host,slot,row,launch,panel,editorSelect,config,searchForm,input,recentToggle,secret,erase,diskButton,status,grid,more,notice,attribution,generation:0};
     if (!editorSelect) launch.addEventListener('click', e => { e.stopPropagation(); open(m); });
     panel.addEventListener('pointerdown', e => e.stopPropagation());
     panel.addEventListener('click', e => e.stopPropagation());
@@ -342,6 +402,11 @@
       m.status.textContent='Ключ удалён.';
       configure(m,true);
     });
+    const resetRecent = () => {
+      stop(m); input.value = ''; showRecents(m); position(m);
+    };
+    recentToggle.addEventListener('click',()=>{resetRecent();input.focus();});
+    input.addEventListener('input',()=>{if (hasRecents && !input.value.trim()) resetRecent();});
     searchForm.addEventListener('submit',e=>{e.preventDefault();search(m,input.value);});
     more.addEventListener('click',()=>search(m,m.query,true));
     if (!editorSelect) slot.classList.add('bb-gif-original');

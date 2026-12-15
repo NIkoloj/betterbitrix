@@ -40,7 +40,27 @@
     if(!url) throw Error('Invalid GIF');
     return url;
   }
-  const api={cleanKey,searchUrl,mediaUrl,messageUrl,parse};
+  const recentLimit = 12;
+  function recentList(items) {
+    if (!Array.isArray(items)) return [];
+    const found = new Map();
+    for (const item of items.slice(0, recentLimit * 2)) {
+      const full = mediaUrl(item?.full);
+      if (!full || full.length > 700 || found.has(full)) continue;
+      found.set(full, {full, preview:mediaUrl(item.preview) || full, still:mediaUrl(item.still,true) || full,
+        title: typeof item.title === 'string' ? item.title.trim().slice(0,140) || 'GIF' : 'GIF'});
+      if (found.size === recentLimit) break;
+    }
+    return [...found.values()];
+  }
+  function receiptUrls(params, account) {
+    const message = params?.message;
+    const sender = String(message?.senderId ?? message?.authorId ?? message?.author_id ?? params?.senderId ?? '');
+    if (!/^[1-9]\d{0,14}$/.test(account ?? '') || sender !== account || !/^[1-9]\d{0,19}$/.test(String(message?.id ?? '')) || typeof message.text !== 'string') return [];
+    const urls = message.text.slice(0,30000).match(/https:\/\/[^\s<>"'\\\[\]]+/gi) || [];
+    return [...new Set(urls.map(url => mediaUrl(url)).filter(Boolean))].slice(0,recentLimit);
+  }
+  const api={cleanKey,searchUrl,mediaUrl,messageUrl,parse,recentList,receiptUrls};
   if(typeof module==='object' && module.exports) module.exports=api;
   if(typeof editorModules==='object') editorModules.klipy=api;
 })();

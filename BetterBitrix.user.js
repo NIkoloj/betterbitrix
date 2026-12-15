@@ -6469,7 +6469,7 @@
     draftStorage, changeDraft, unboundPrefix, unboundDrafts, watchSend };
 })();
 
-  const GIF_PICKER_CSS = ":host{display:inline-flex!important;align-items:center;color:#8f9aa4;vertical-align:middle}\n:host([data-betterbitrix-editor-gif]){display:contents!important}\nbutton,input{font:inherit}button{cursor:pointer}button:disabled{cursor:default}\n.launch{width:26px;height:26px;display:grid;place-items:center;border:0;border-radius:6px;color:inherit;background:transparent;padding:0}\n.launch svg{width:24px;height:24px;display:block}.launch:hover,.launch[aria-expanded=true]{background:#8c9aaa25;color:var(--bb-chat-link,#3286bf)}\n.launch:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--bb-alt-action,#53a9ec);outline-offset:2px}\n.panel{box-sizing:border-box;position:fixed;inset:auto;margin:0;width:min(342px,calc(100vw - 16px));max-height:var(--gif-height,75vh);overflow:auto;padding:12px;border:1px solid var(--bb-gif-border,#dce5ed);border-radius:14px;color-scheme:var(--bb-gif-scheme,light);background:var(--bb-chat-panel,#fff);color:var(--bb-gif-text,#203245);box-shadow:0 12px 30px var(--bb-gif-shadow,#15283d40);font:13px/1.35 system-ui,sans-serif}\n.panel[hidden]{display:none}\nheader,form,footer{display:flex;align-items:center;gap:7px}header{justify-content:space-between;margin-bottom:8px}header strong{font-size:15px}\nfooter{justify-content:space-between;margin-top:8px}footer a{color:inherit;font-weight:650}footer img{width:85px;height:auto;display:block}\nform input{box-sizing:border-box;width:100%;min-width:0;padding:7px 9px;border:1px solid var(--bb-alt-muted-counter,#9aa8b286);border-radius:7px;color:inherit;background:transparent}\n.action{padding:7px 9px;border:0;border-radius:7px;white-space:nowrap;color:var(--bb-alt-ink,#fff);background:var(--bb-alt-action,#176ab0)}.action.secondary{background:#8999a326;color:inherit}.action:disabled{opacity:.55}\n.status{margin:8px 0;min-height:17px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}\n.tile{border:0;border-radius:7px;background:#8399ad25;display:grid;place-items:center;aspect-ratio:1.3;min-width:0;overflow:hidden;padding:0}.tile img{width:100%;height:100%;min-height:0;object-fit:contain}\n.config{margin:7px 0;color:inherit}.config p{margin:5px 0 7px}.more[hidden],.config[hidden],form[hidden],.grid[hidden]{display:none}\n.notice{position:fixed;right:16px;bottom:76px;z-index:2147483640;padding:8px 11px;background:var(--bb-alt-vote-track-in,#223447);color:var(--bb-alt-editor-muted,#fff);border-radius:7px;box-shadow:0 4px 16px #0005;font:13px system-ui}.notice[hidden]{display:none}\n.config-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}";
+  const GIF_PICKER_CSS = ":host{display:inline-flex!important;align-items:center;color:#8f9aa4;vertical-align:middle}\n:host([data-betterbitrix-editor-gif]){display:contents!important}\nbutton,input{font:inherit}button{cursor:pointer}button:disabled{cursor:default}\n.launch{width:26px;height:26px;display:grid;place-items:center;border:0;border-radius:6px;color:inherit;background:transparent;padding:0}\n.launch svg{width:24px;height:24px;display:block}.launch:hover,.launch[aria-expanded=true]{background:#8c9aaa25;color:var(--bb-chat-link,#3286bf)}\n.launch:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--bb-alt-action,#53a9ec);outline-offset:2px}\n.panel{box-sizing:border-box;position:fixed;inset:auto;margin:0;width:min(342px,calc(100vw - 16px));max-height:var(--gif-height,75vh);overflow:auto;padding:12px;border:1px solid var(--bb-gif-border,#dce5ed);border-radius:14px;color-scheme:var(--bb-gif-scheme,light);background:var(--bb-chat-panel,#fff);color:var(--bb-gif-text,#203245);box-shadow:0 12px 30px var(--bb-gif-shadow,#15283d40);font:13px/1.35 system-ui,sans-serif}\n.panel[hidden]{display:none}\nheader,form,footer{display:flex;align-items:center;gap:7px}header{justify-content:space-between;margin-bottom:8px}header strong{font-size:15px}\nfooter{justify-content:space-between;margin-top:8px}footer a{color:inherit;font-weight:650}footer img{width:85px;height:auto;display:block}\nform input{box-sizing:border-box;width:100%;min-width:0;padding:7px 9px;border:1px solid var(--bb-alt-muted-counter,#9aa8b286);border-radius:7px;color:inherit;background:transparent}\n.action{padding:7px 9px;border:0;border-radius:7px;white-space:nowrap;color:var(--bb-alt-ink,#fff);background:var(--bb-alt-action,#176ab0)}.action.secondary{background:#8999a326;color:inherit}.action:disabled{opacity:.55}\n.status{margin:8px 0;min-height:17px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}\n.tile{border:0;border-radius:7px;background:#8399ad25;display:grid;place-items:center;aspect-ratio:1.3;min-width:0;overflow:hidden;padding:0}.tile img{width:100%;height:100%;min-height:0;object-fit:contain}\n.config{margin:7px 0;color:inherit}.config p{margin:5px 0 7px}.more[hidden],.config[hidden],form[hidden],.grid[hidden]{display:none}\n.notice{position:fixed;right:16px;bottom:76px;z-index:2147483640;padding:8px 11px;background:var(--bb-alt-vote-track-in,#223447);color:var(--bb-alt-editor-muted,#fff);border-radius:7px;box-shadow:0 4px 16px #0005;font:13px system-ui}.notice[hidden]{display:none}\n.config-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}\n\n.recent{margin-left:auto}.recent[hidden]{display:none}";
 (() => {
   'use strict';
   function mediaUrl(raw, image = false) {
@@ -6512,7 +6512,27 @@
     if(!url) throw Error('Invalid GIF');
     return url;
   }
-  const api={cleanKey,searchUrl,mediaUrl,messageUrl,parse};
+  const recentLimit = 12;
+  function recentList(items) {
+    if (!Array.isArray(items)) return [];
+    const found = new Map();
+    for (const item of items.slice(0, recentLimit * 2)) {
+      const full = mediaUrl(item?.full);
+      if (!full || full.length > 700 || found.has(full)) continue;
+      found.set(full, {full, preview:mediaUrl(item.preview) || full, still:mediaUrl(item.still,true) || full,
+        title: typeof item.title === 'string' ? item.title.trim().slice(0,140) || 'GIF' : 'GIF'});
+      if (found.size === recentLimit) break;
+    }
+    return [...found.values()];
+  }
+  function receiptUrls(params, account) {
+    const message = params?.message;
+    const sender = String(message?.senderId ?? message?.authorId ?? message?.author_id ?? params?.senderId ?? '');
+    if (!/^[1-9]\d{0,14}$/.test(account ?? '') || sender !== account || !/^[1-9]\d{0,19}$/.test(String(message?.id ?? '')) || typeof message.text !== 'string') return [];
+    const urls = message.text.slice(0,30000).match(/https:\/\/[^\s<>"'\\\[\]]+/gi) || [];
+    return [...new Set(urls.map(url => mediaUrl(url)).filter(Boolean))].slice(0,recentLimit);
+  }
+  const api={cleanKey,searchUrl,mediaUrl,messageUrl,parse,recentList,receiptUrls};
   if(typeof module==='object' && module.exports) module.exports=api;
   if(typeof editorModules==='object') editorModules.klipy=api;
 })();
@@ -6617,6 +6637,46 @@
     return /^[1-9]\d{0,14}$/.test(id) ? id : '';
   }
   const diskStore = id => 'klipy-viewer-key:' + id;
+  const hasRecents = typeof klipy.receiptUrls === 'function';
+  const recentStore = id => 'klipy-gif-recents:' + location.origin + ':' + id;
+  const metadata = new Map(), receipts = new Set();
+  let pullSource;
+  function recentItems(id = diskAccount()) {
+    if (!hasRecents || !id) return [];
+    try { return klipy.recentList(GM_getValue(recentStore(id), [])); } catch { return []; }
+  }
+  function onReceipt(params) {
+    const id = diskAccount();
+    const urls = klipy.receiptUrls(params, id);
+    if (!urls.length) return;
+    const receipt = id + ':' + params.message.id;
+    if (receipts.has(receipt)) return;
+    const old = recentItems(id), byUrl = new Map(old.map(item => [item.full, item]));
+    const added = urls.map(full => metadata.get(full) || byUrl.get(full) || {full});
+    try { GM_setValue(recentStore(id), klipy.recentList([...added, ...old])); } catch { return; }
+    receipts.add(receipt);
+    if (receipts.size > 200) receipts.delete(receipts.values().next().value);
+    if (active && !active.query && active.config.hidden) {
+      showRecents(active); position(active);
+    }
+  }
+  function watchReceipts() {
+    if (!hasRecents) return;
+    const pull = page.BX?.PULL;
+    if (pull === pullSource || typeof pull?.subscribe !== 'function') return;
+    const previous = pullSource;
+    pullSource = pull;
+    let attached = false;
+    for (const command of ['message', 'messageChat', 'messageAdd']) {
+      try {
+        pull.subscribe({moduleId:'im', command, callback(params) {
+          if (pullSource === pull) onReceipt(params);
+        }});
+        attached = true;
+      } catch { /* Older clients may expose only part of the subscription contract. */ }
+    }
+    if (!attached) pullSource = previous;
+  }
   function key() {
     try {
       const id=diskAccount();
@@ -6647,10 +6707,12 @@
     m.erase.hidden = !key();
     m.searchForm.hidden = visible || !key();
     m.grid.hidden = visible;
+    m.recentToggle.hidden = visible || !hasRecents || !m.query;
     m.more.hidden = visible || !m.hasMore;
     m.secret.value = '';
     if (visible) m.secret.focus();
-    else m.input.focus();
+    else if (!m.searchForm.hidden) m.input.focus();
+    else m.launch.focus();
     position(m);
   }
   function selectedChat() {
@@ -6704,15 +6766,20 @@
     m.grid.replaceChildren();
     m.more.hidden = true;
     m.hasMore = false;
-    m.status.textContent = key() ? 'Введите запрос, чтобы найти GIF.' : '';
+    watchReceipts();
+    const recents = showRecents(m);
     m.panel.showPopover();
     active = m;
     m.launch.setAttribute('aria-expanded', 'true');
-    configure(m, !key());
+    configure(m, !key() && !recents);
     if (!key()) void loadDisk(m,false);
   }
   function send(m, gif) {
     if (active !== m || m.sending) return;
+    if (hasRecents) {
+      metadata.set(gif.full, gif);
+      if (metadata.size > 80) metadata.delete(metadata.keys().next().value);
+    }
     if (m.editorSelect) { close(m); m.editorSelect(klipy.messageUrl(gif.full)); return; }
     const {native,dialog,pageUrl,selected,header,user,launchGeneration}=m;
     const matches=(now,was)=>!was || now?.node===was.node && now.signature===was.signature;
@@ -6773,6 +6840,31 @@
     };
     setTimeout(() => trySend(6), 0);
   }
+  function appendTile(m, gif) {
+    const tile = button('', 'tile');
+    tile.title = gif.title;
+    tile.setAttribute('aria-label', 'Выбрать GIF: ' + gif.title);
+    const img = el('img');
+    img.alt = '';
+    img.referrerPolicy = 'no-referrer';
+    img.loading = 'lazy';
+    img.src = gif.still;
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      tile.addEventListener('pointerenter', () => { img.src = gif.preview; });
+      tile.addEventListener('pointerleave', () => { img.src = gif.still; });
+    }
+    tile.append(img);
+    tile.addEventListener('click', () => send(m, gif));
+    m.grid.append(tile);
+  }
+  function showRecents(m) {
+    const items = recentItems();
+    m.query = ''; m.hasMore = false; m.more.hidden = true; m.recentToggle.hidden = true;
+    m.grid.replaceChildren();
+    for (const gif of items) appendTile(m, gif);
+    m.status.textContent = items.length ? 'Последние отправленные' : key() ? 'Введите запрос, чтобы найти GIF.' : '';
+    return items.length;
+  }
   function customer(){const id=GM_getValue('klipy-local-customer','');if(/^bb-[a-f0-9-]{36}$/i.test(id))return id;const value='bb-'+crypto.randomUUID();GM_setValue('klipy-local-customer',value);return value;}
   function search(m, query, append = false) {
     if (!query.trim() || !key() || (append && !m.hasMore)) return;
@@ -6780,6 +6872,7 @@
     const token = m.generation;
     const offset = append ? m.order : 1;
     m.query = query;
+    m.recentToggle.hidden = !hasRecents;
     if (!append) m.grid.replaceChildren();
     m.more.hidden = true;
     m.status.textContent = 'Ищу GIF…';
@@ -6803,23 +6896,7 @@
           const data = res.status === 200 && klipy.parse(res.response);
           if (!data) { done('KLIPY не вернул GIF (HTTP '+ Number(res.status||0) +').'); return; }
           const results = data.gifs;
-          for (const gif of results) {
-            const tile = button('', 'tile');
-            tile.title = gif.title;
-            tile.setAttribute('aria-label', 'Выбрать GIF: ' + gif.title);
-            const img = el('img');
-            img.alt = '';
-            img.referrerPolicy = 'no-referrer';
-            img.loading = 'lazy';
-            img.src = gif.still;
-            if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-              tile.addEventListener('pointerenter', () => { img.src = gif.preview; });
-              tile.addEventListener('pointerleave', () => { img.src = gif.still; });
-            }
-            tile.append(img);
-            tile.addEventListener('click', () => send(m, gif));
-            m.grid.append(tile);
-          }
+          for (const gif of results) appendTile(m, gif);
           m.order = offset + 1;
           m.hasMore = m.order <= 28 && data.hasMore;
           m.more.hidden = !m.hasMore;
@@ -6852,6 +6929,9 @@
     const prefs = button('⚙', 'action secondary');
     prefs.setAttribute('aria-label','Настройки KLIPY');
     header.append(el('strong','GIF · KLIPY'), prefs);
+    const recentToggle = button('Недавние','action secondary recent');
+    recentToggle.hidden = true;
+    header.insertBefore(recentToggle,prefs);
     const searchForm = el('form');
     const input = el('input');
     input.type='search'; input.placeholder='Search KLIPY'; input.maxLength=50;
@@ -6880,7 +6960,7 @@
     root.append(style);
     if (!editorSelect) root.append(launch);
     root.append(panel,notice);
-    const m={host,slot,row,launch,panel,editorSelect,config,searchForm,input,secret,erase,diskButton,status,grid,more,notice,generation:0};
+    const m={host,slot,row,launch,panel,editorSelect,config,searchForm,input,recentToggle,secret,erase,diskButton,status,grid,more,notice,generation:0};
     if (!editorSelect) launch.addEventListener('click', e => { e.stopPropagation(); open(m); });
     panel.addEventListener('pointerdown', e => e.stopPropagation());
     panel.addEventListener('click', e => e.stopPropagation());
@@ -6903,6 +6983,11 @@
       m.status.textContent='Ключ удалён.';
       configure(m,true);
     });
+    const resetRecent = () => {
+      stop(m); input.value = ''; showRecents(m); position(m);
+    };
+    recentToggle.addEventListener('click',()=>{resetRecent();input.focus();});
+    input.addEventListener('input',()=>{if (hasRecents && !input.value.trim()) resetRecent();});
     searchForm.addEventListener('submit',e=>{e.preventDefault();search(m,input.value);});
     more.addEventListener('click',()=>search(m,m.query,true));
     if (!editorSelect) slot.classList.add('bb-gif-original');

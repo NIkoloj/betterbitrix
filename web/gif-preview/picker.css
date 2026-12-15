@@ -15,3 +15,5 @@ form input{box-sizing:border-box;width:100%;min-width:0;padding:7px 9px;border:1
 .config{margin:7px 0;color:inherit}.config p{margin:5px 0 7px}.more[hidden],.config[hidden],form[hidden],.grid[hidden]{display:none}
 .notice{position:fixed;right:16px;bottom:76px;z-index:2147483640;padding:8px 11px;background:var(--bb-alt-vote-track-in,#223447);color:var(--bb-alt-editor-muted,#fff);border-radius:7px;box-shadow:0 4px 16px #0005;font:13px system-ui}.notice[hidden]{display:none}
 .config-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+
+.recent{margin-left:auto}.recent[hidden]{display:none}

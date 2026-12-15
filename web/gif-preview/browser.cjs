@@ -11,6 +11,9 @@ const {integrated:renderIntegrated}=require('./integrated.cjs');
 const before=(klipy, shared) => {
   window.unsafeWindow={BX:{message:()=> '40'}};
   window.BX=window.unsafeWindow.BX;
+  const listeners=[];
+  window.BX.PULL={subscribe(spec){listeners.push(spec);return ()=>listeners.splice(listeners.indexOf(spec),1);}};
+  window.receipt=(message,command='messageChat')=>listeners.filter(x=>x.command===command).forEach(x=>x.callback({message}));
   // Use the editor's existing in-memory draft fallback in this virtual-time file fixture.
   window.indexedDB.open=()=>{throw Error('fixture storage disabled');};
   const root=Element.prototype.attachShadow;
@@ -101,8 +104,21 @@ const run=async (klipy, shared) => {
     const next=new URL(calls.at(-1).url);
     assert(next.searchParams.get("page")==="2" && next.searchParams.get("customer_id")===customer && select(".more").hidden,"paged search keeps a pseudonymous identifier");
   }
+  const recentKey='klipy-gif-recents:'+location.origin+':40';
   first.click();
   await wait(170);
+  if(klipy){
+    assert(!state.has(recentKey),'a click alone is not delivery');
+    receipt({id:222,senderId:41,text:full});
+    assert(!state.has(recentKey),'other authors are not recorded');
+    receipt({id:223,senderId:40,text:full});
+    button.click();
+    assert(select('.status').textContent==='Последние отправленные' && select('.tile img')?.src.includes('200_s.jpg'),'receipt populates recents on reopen with cached preview');
+    assert(state.get(recentKey)?.length===1,'account-scoped storage');
+    const requestCount=calls.length;
+    select('.tile').click();await wait(170);
+    assert(calls.length===requestCount && sent.pop()===full,'recent item uses existing native send with no new search');
+  }
   assert(sent.length===1 && sent[0]===full,'click sends one full-size GIF URL without icon markup');
   delete row.dataset.dialogId;
   const activeChat=document.createElement('div');activeChat.className='bx-im-list-recent-item__wrap --selected';activeChat.dataset.dialogId='chat12';document.body.append(activeChat);
@@ -158,6 +174,7 @@ const run=async (klipy, shared) => {
     editorPick.querySelector('.tile').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,composed:true}));
     editorPick.querySelector('.tile').click();
     await wait(40);
+    if(klipy) assert(state.get(recentKey)?.length===1,'editor insertion did not change recent history');
     assert(!editorPanel.matches(':popover-open') && editorDialog.open && sent.length===1 && source.value==='Черновик','editor GIF selection never sends a message or writes into native field');
     assert(editorCanvas.querySelector('[data-images]')?.dataset.images===full && editorCanvas.textContent.includes('Черновик'),'GIF inserted as an animated media row and keeps the original draft');
     gifButton.click();
@@ -172,6 +189,12 @@ const run=async (klipy, shared) => {
     assert(editorRoot.querySelector('.source').value.split('\n').includes(full) && !editorRoot.querySelector('.source').value.includes('[icon='),'editor keeps the plain URL on its own line in outgoing markup');
     editorRoot.querySelector('[data-action="apply"]').click();
     assert(!editorDialog.open && sent.length===1 && source.value.split('\n').includes(full),'editor handoff transfers GIF URL into native chat field without sending');
+    if(klipy){
+      const next=cdn+'media/second/full.gif';
+      receipt({id:224,senderId:40,text:next});
+      receipt({id:223,senderId:40,text:full},'messageAdd');
+      assert(state.get(recentKey).map(x=>x.full).join('|')===next+'|'+full,'newest first; duplicate receipt does not reorder');
+    }
     source.value='';
   }
   const rich = document.createElement('div'); rich.className = 'bx-im-textarea__input'; rich.contentEditable = 'true';
@@ -193,12 +216,12 @@ async function main(){
   const stable=integrated ? (await fs.readFile(path.join(__dirname,release?'../../BetterBitrix.user.js':'../BetterBitrix.core.js'),'utf8')) : '';
   const source=(release ? stable : klipy ? require('../klipy-preview/build.cjs').render({shared}) : combined ? renderIntegrated(stable) : stable+'\n'+render()).replace(/const ORIGIN = '[^']+';/,'const ORIGIN = location.origin;');
   await fs.writeFile(file,'<!doctype html><meta charset="utf-8"><style>main{padding-top:310px}textarea{display:block}.bx-im-textarea__bottom{display:flex}</style><main data-dialog-id="chat12" data-betterbitrix-chat-theme="dark" class="bx-im-textarea__container"><textarea class="bx-im-textarea__input"></textarea><div class="bx-im-textarea__bottom"><div class="ui-icon-set --o-apps bx-im-textarea__icon">Apps</div><div class="--o-smile">Smile</div><button id="send" class="bx-im-elements-send-button" title="В текущий чат">Send</button></div></main><pre id="result">running</pre><script>('+before.toString()+')('+klipy+','+shared+')</script><script>'+source.replace('origin:location.origin', "origin:'https://portal.example'")+'</script><script>('+run.toString()+')('+klipy+','+shared+').then(()=>result.textContent="PASS GIPHY browser flow",error=>result.textContent="FAIL "+error.message)</script>');
-  const browser=path.join(process.env['ProgramFiles(x86)'],'Microsoft/Edge/Application/msedge.exe');
+  const browser=process.env.BB_CHROMIUM || (process.platform==='win32' ? path.join(process.env['ProgramFiles(x86)'],'Microsoft/Edge/Application/msedge.exe') : 'chromium');
   const {execFile}=require('node:child_process');
   const {promisify}=require('node:util');
   const {stdout}=await promisify(execFile)(browser,['--headless=new','--disable-gpu','--disable-background-networking','--no-first-run','--disable-component-update','--host-resolver-rules=MAP *.giphy.com ~NOTFOUND, MAP *.klipy.com ~NOTFOUND','--allow-file-access-from-files','--disable-sync','--user-data-dir='+path.join(dir,'profile'),'--virtual-time-budget=4000','--dump-dom',pathToFileURL(file).href],{windowsHide:true,timeout:14000,maxBuffer:1200000});
   const result=/<pre id="result">([^<]+)<\/pre>/.exec(stdout)?.[1];
-  assert.equal(result,'PASS GIPHY browser flow');
+  assert.equal(result,'PASS GIPHY browser flow',result || 'Chromium did not return the GIF fixture result');
   console.log((klipy ? 'PASS KLIPY browser flow' : result)+(klipy ? ' (single test userscript)' : release ? ' (release userscript)' : combined ? ' (single 2.6.1 test script)' : integrated ? ' (standalone add-on beside unmodified BetterBitrix)' : ' (standalone)'));
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

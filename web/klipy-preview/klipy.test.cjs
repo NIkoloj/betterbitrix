@@ -42,3 +42,16 @@ test('shared build reads only the KLIPY field and retains separate storage and p
   assert.doesNotMatch(built,/giphyApiKey|api\.giphy\.com|@updateURL|@downloadURL/);
   assert.doesNotThrow(()=>new Function(built));
 });
+
+
+test('recent GIFs require a confirmed own message and strict KLIPY media URLs',()=>{
+  const full='https://static.klipy.com/media/xyz/full.gif';
+  const params={message:{id:123,senderId:40,text:'Caption\n'+full+'\n[img]'+full+'[/img]\nhttps://elsewhere.test/no.gif'}};
+  assert.deepEqual(api.receiptUrls(params,'40'),[full]);
+  assert.deepEqual(api.receiptUrls(params,'41'),[]);
+  assert.deepEqual(api.receiptUrls({message:{...params.message,id:'temporary'}},'40'),[]);
+  assert.deepEqual(api.receiptUrls({message:{...params.message,text:full+'?secret=foo'}},'40'),[]);
+  const list=api.recentList([{full,still:'https://elsewhere.test/a.jpg'}, {full,title:'duplicate'}, ...Array.from({length:22},(_,i)=>({full:'https://static.klipy.com/'+i+'.gif'}))]);
+  assert.equal(list.length,12);
+  assert.deepEqual(list[0],{full,preview:full,still:full,title:'GIF'});
+});
