@@ -1,7 +1,8 @@
 BetterBitrix userscript
-Version: 2.7.4
+Version: 2.8.0
 
 Included:
+- up to 12 recently sent KLIPY GIFs, shared between both pickers and saved locally per portal account;
 - four selectable dark palettes: Classic, Graphite, Discord and Mint;
 - palette-aware chat action colors and a hidden video-call launcher in the chat header;
 - KLIPY search in chat and editor, with shared settings from Bitrix Disk;
