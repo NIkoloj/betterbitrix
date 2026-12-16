@@ -78,7 +78,8 @@
     BX.Runtime={loadExtension:async name=>({Messenger:{openChat:id=>opened.push([name,id])}})};
     const btn=(within,text)=>Array.from(within.querySelectorAll('button')).find(b=>(b.querySelector('.bb-folderlabel')?.textContent ?? b.textContent)===text);
     const manager=()=>document.querySelector('.bb-folderbox[open]');
-    const tabs=()=>sidebar.querySelector('.bb-foldertabs');
+    const rail=()=>sidebar.previousElementSibling;
+    const tabs=()=>rail()?.querySelector('.bb-foldertabs');
     const all=()=>btn(tabs(),'Все чаты');
     const first=()=>btn(tabs(),'Работа');
     const extra=()=>sidebar.querySelector('.bb-folderextras');
@@ -87,9 +88,12 @@
     let rowsClicked=0;
     row1.addEventListener('click',()=>rowsClicked++);
 
-    await waitFor(()=>all()&&sidebar.querySelector('.bb-folderadd'),'folder navigation');
+    await waitFor(()=>all()&&rail().querySelector('.bb-folderadd'),'folder navigation');
     check(visible(row1)&&visible(row2)&&visible(row3),'All chats preserves native rows');
-    sidebar.querySelector('.bb-folderadd').click();
+    const railRect=rail().getBoundingClientRect(), sidebarRect=sidebar.getBoundingClientRect();
+    check(rail().matches('nav.bb-folderbar')&&railRect.width===70&&Math.abs(railRect.right-sidebarRect.left)<1&&
+      Math.abs(railRect.height-sidebarRect.height)<1,'folder rail is a full-height sibling on the left of the native chat list');
+    rail().querySelector('.bb-folderadd').click();
     let modal=manager();
     modal.querySelector('[aria-label="Название папки"]').value='Работа';
     check(['Тестовый чат 1','Тестовый чат 2','Канал','Открытая линия'].every(name=>selectBox(modal,name)),
@@ -117,8 +121,8 @@
     await waitFor(()=>countBadge()?.hidden,'zero count does not render a pill');
     openLine.muteList=[];openLine.counter=130;
     await waitFor(()=>countBadge()?.textContent==='99+','large totals are capped visually');
-    check(sidebar.querySelector('.bb-foldermini').selectedOptions[0].text.includes('(99+)'),
-      'compact folder selector shows unread counts');
+    check(countBadge().parentElement.matches('.bb-foldericon') && first().getAttribute('aria-label').includes('99+'),
+      'rail lays the accessible unread count over the folder icon');
     openLine.counter=0;nativeCount.textContent='99+';
     await waitFor(()=>countBadge()?.hidden,'restore original muted fixture without showing a count');
     row1.click();
@@ -127,7 +131,7 @@
     await waitFor(()=>opened.length,'model-only chat opens');
     check(opened[0].join(':')==='im.public:imol|734','unrendered member opens via native messenger');
     search.style.display='block';
-    await waitFor(()=>visible(row2)&&sidebar.querySelector('.bb-folderbar').hidden,'native search bypasses filtering');
+    await waitFor(()=>visible(row2)&&rail().hidden,'native search bypasses filtering');
     search.style.display='none';
     await waitFor(()=>!visible(row2),'closing native search restores selected folder');
     all().click();
@@ -140,7 +144,7 @@
     btn(modal,'Сохранить').click();
     await waitFor(()=>!manager()&&btn(tabs(),'Команда'),'rename and edit');
     check(visible(row1)&&visible(row2)&&!visible(row3),'editing changes membership and title');
-    sidebar.querySelector('.bb-folderadd').click();
+    rail().querySelector('.bb-folderadd').click();
     modal=manager();modal.querySelector('[aria-label="Название папки"]').value='Вторая';
     selectBox(modal,'Тестовый чат 1').click();btn(modal,'Сохранить').click();
     await waitFor(()=>!manager()&&btn(tabs(),'Вторая'),'second folder');
@@ -151,13 +155,14 @@
     const toggler=sidebar.querySelector('[data-betterbitrix-chat-list-toggle]');
     const wasCompact=toggler?.getAttribute('aria-pressed')==='true';
     if(!wasCompact) toggler?.click();
-    check(getComputedStyle(sidebar.querySelector('.bb-foldermini')).display!=='none','compact mode retains a folder selector');
+    check(rail().getBoundingClientRect().width===70 && sidebar.getBoundingClientRect().width===72 && !rail().hidden,
+      'compact mode keeps the separate folder rail and native avatar column');
     if(!wasCompact) toggler?.click();
     user='84';
     await waitFor(()=>!btn(tabs(),'Вторая')&&visible(row2),'folder state isolated by account');
     user='72';
     await waitFor(()=>btn(tabs(),'Вторая')&&!visible(row2),'saved active folder reloads on account re-entry');
-    sidebar.querySelector('.bb-folderset').click();
+    rail().querySelector('.bb-folderset').click();
     modal=manager();btn(modal,'← Левее').click();
     check(tabs().querySelectorAll('button')[1].querySelector('.bb-folderlabel').textContent==='Вторая','folders can be reordered without changing their chats');
     btn(modal,'Удалить папку').click();
@@ -482,7 +487,7 @@
     const widthOf = id => document.getElementById('compact-test-' + id).getBoundingClientRect().width;
     const chatFillsWorkarea = () => {
       const area = compactWorkarea.getBoundingClientRect(), chat = compactChat.getBoundingClientRect();
-      return Math.abs(area.right - chat.right) < 1 && Math.abs(area.left + compactWidth() - chat.left) < 1 &&
+      return Math.abs(area.right - chat.right) < 1 && Math.abs(area.left + compactWidth() + (compactList.previousElementSibling?.getBoundingClientRect().width ?? 0) - chat.left) < 1 &&
         ['frame','messenger','shell','layout'].every(id => Math.abs(widthOf(id) - area.width) < 1) &&
         ['inner','message-pane'].every(id => Math.abs(widthOf(id) - chat.width) < 1);
     };
@@ -498,7 +503,7 @@
       let chatClicks = 0;
       compactRow.addEventListener('click', () => chatClicks++);
       document.getElementById('compact-test-avatar-1').click();
-      check(compactWidth() === 72 && compactChat.getBoundingClientRect().width === 648 &&
+      check(compactWidth() === 72 && compactChat.getBoundingClientRect().width === 578 &&
         visible(document.getElementById('compact-test-avatar-1')) && visible(compactBadge) && badge.right < bounds.right &&
         !visible(compactRow.querySelector('.bx-im-list-recent-item__content_header')) &&
         !visible(compactRow.querySelector('.bx-im-list-recent-item__message_container')) &&
@@ -518,7 +523,7 @@
     } else {
       check(chatFillsWorkarea(), 'the chat fills the portal work area after reloading in compact mode');
       compactWorkarea.style.width = '900px';
-      check(chatFillsWorkarea() && widthOf('chat') === 828, 'resizing the work area gives the extra width to the conversation');
+      check(chatFillsWorkarea() && widthOf('chat') === 758, 'resizing the work area gives the extra width to the conversation');
       compactWorkarea.style.width = '720px';
       check(compactWidth() === 72 && compactToggle.getAttribute('aria-pressed') === 'true',
         'compact chat list preference survives an actual reload');

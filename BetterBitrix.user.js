@@ -3201,21 +3201,28 @@
       style.textContent=[
         '['+hidden+']{display:none!important}',
         '.bb-folderbar,.bb-folderbox,.bb-folderextras{color:var(--bb-chat-text,#172f43);font:13px/1.35 Arial,sans-serif}',
-        '.bb-folderbar{box-sizing:border-box;display:flex;align-items:center;gap:3px;padding:2px 6px 0;border-bottom:1px solid var(--bb-chat-border,#dde7ee);min-width:0;flex:0 0 auto;background:var(--bb-chat-panel,#fff)}',
-        '.bb-foldertabs{display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:thin;min-width:0;flex:1}',
+
+        '.bb-folderbar{box-sizing:border-box;position:relative;align-self:stretch;flex:0 0 70px;width:70px;min-width:70px;min-height:0;border-inline-end:1px solid var(--bb-chat-border,#dce5ed);background:var(--bb-chat-bg,#f1f5f9);color:var(--bb-chat-muted,#4b6176)}',
+        '.bb-folderrailinner{position:absolute;inset:0;display:flex;flex-direction:column;align-items:stretch;min-height:0}',
+        '.bb-foldertabs{display:flex;flex:1 1 auto;min-height:0;flex-direction:column;align-items:stretch;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding-block:4px}',
+        '.bb-foldercontrols{flex:none;padding:3px 0;border-top:1px solid var(--bb-chat-border,#dce5ed)}',
         '.bb-folderbar button,.bb-folderbox button,.bb-folderextras button{font:inherit;color:inherit;background:transparent;border:0;border-radius:6px;cursor:pointer;padding:7px;white-space:nowrap}',
-        '.bb-folderbar button:hover,.bb-folderbox button:hover,.bb-folderextras button:hover{background:var(--bb-chat-hover,#eef4f9)}',
-        '.bb-foldertabs button[aria-pressed=true]{color:var(--bb-chat-link,#126393);background:var(--bb-chat-raised,#e9f4fc);font-weight:700}',
-        '.bb-foldertabs button{display:inline-flex;align-items:center;gap:5px;max-width:160px;min-width:0;flex:none}',
-        '.bb-folderlabel{min-width:0;overflow:hidden;text-overflow:ellipsis}',
-        '.bb-foldercount{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:20px;background:var(--bb-alt-action,#06749d);color:var(--bb-alt-ink,#fff);font:700 10px/1 Arial,sans-serif;flex:none}',
-        '.bb-foldercount[hidden]{display:none!important}',
+        '.bb-folderbar button:hover,.bb-folderbox button:hover,.bb-folderextras button:hover{background:var(--bb-chat-hover,#e2eaf2)}',
+        '.bb-folderbar button{display:flex;position:relative;flex:0 0 auto;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:100%;min-height:57px;box-sizing:border-box;padding:4px 3px;border-radius:0;font:600 10.5px/1.15 Arial,sans-serif}',
+        '.bb-foldercontrols button{min-height:38px;gap:1px}',
+        '.bb-folderbar button[aria-pressed=true]{color:var(--bb-chat-link,#165e85);background:var(--bb-chat-raised,#dfeaf4)}',
+        '.bb-folderbar button[aria-pressed=true]::before{content:"";position:absolute;inset-block:4px;inset-inline-start:0;width:2px;background:currentColor;border-radius:0 3px 3px 0}',
+        '.bb-foldericon{position:relative;display:grid;place-items:center;width:25px;height:24px}',
+        '.bb-foldericon svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}',
+        '.bb-foldercontrols svg{width:17px;height:17px}',
+        '.bb-folderlabel{max-width:100%;overflow:hidden;text-overflow:ellipsis}',
+        '.bb-foldercount{position:absolute;inset-block-start:-4px;inset-inline-start:17px;display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:20px;background:var(--bb-alt-action,#06749d);color:var(--bb-alt-ink,#fff);font:700 10px/1 Arial,sans-serif;box-shadow:0 0 0 1px var(--bb-chat-bg,#f1f5f9)}',
+        '.bb-foldercount[hidden],.bb-foldercontrols button[hidden]{display:none!important}',
         '.bb-folderbar button:focus-visible,.bb-folderbox button:focus-visible,.bb-folderextras button:focus-visible{outline:2px solid var(--bb-chat-link,#17699a);outline-offset:-2px}',
-        '.bb-foldermini{display:none;font:inherit;color:inherit;background:var(--bb-chat-panel,#fff);border:0;min-width:0;width:100%}',
-        '[data-betterbitrix-compact-chat-list] .bb-foldertabs{display:none}',
-        '[data-betterbitrix-compact-chat-list] .bb-foldermini{display:block}',
-        '[data-betterbitrix-compact-chat-list] .bb-folderbar{flex-wrap:wrap;padding:2px}',
-        '[data-betterbitrix-compact-chat-list] .bb-folderbar .bb-folderset{margin:auto}',
+        '.page__workarea-content > div:has(> .bx-im-messenger__container .bx-im-messenger__layout_content > .bb-folderbar:not([hidden])),.bx-im-messenger__container:has(.bx-im-messenger__layout_content > .bb-folderbar:not([hidden])),.bx-im-messenger__layout_container:has(> .bx-im-messenger__layout_content > .bb-folderbar:not([hidden])),.bx-im-messenger__layout_content:has(> .bb-folderbar:not([hidden])){box-sizing:border-box;inline-size:100%!important;min-inline-size:0!important;max-inline-size:none!important}',
+        '.bx-im-messenger__layout_content:has(> .bb-folderbar:not([hidden])){display:flex!important}',
+        '.bx-im-messenger__layout_content > .bb-folderbar:not([hidden]) ~ .bx-im-messenger__content_container.--with-list{flex:1 1 0%!important;inline-size:auto!important;min-inline-size:0!important;max-inline-size:none!important}',
+        '.bx-im-messenger__layout_content > .bb-folderbar:not([hidden]) ~ .bx-im-messenger__content_container.--with-list :is(.bx-im-content-default-chat__container,.bx-im-content-chat__container,.bx-im-embedded-chat-start__container){box-sizing:border-box;inline-size:100%!important;min-inline-size:0!important;max-inline-size:none!important}',
         '.bb-folderextras{padding:9px 10px;color:var(--bb-chat-muted,#485e70);display:grid;gap:3px}',
         '.bb-folderextras button{text-align:start;overflow:hidden;text-overflow:ellipsis}',
         '.bb-folderbox{box-sizing:border-box;width:min(460px,calc(100vw - 28px));max-height:85vh;padding:14px;border:1px solid var(--bb-chat-border,#ccd9e4);border-radius:14px;background:var(--bb-chat-panel,#fff);box-shadow:0 16px 70px #0005}',
@@ -3237,15 +3244,16 @@
 
       let list=null, root=null, controller=null, uid=null, state=normalize(null);
       let rows=[], available=new Map(), renderStamp='', extrasStamp='', pending=0;
-      let editor=null, opener=null, tabFocus='';
+      let editor=null, opener=null, tabFocus=null;
       const tabs=create('div','bb-foldertabs'); tabs.setAttribute('aria-label','Папки чатов');
-      const mini=create('select','bb-foldermini'); mini.setAttribute('aria-label','Папка чатов');
       const bar=create('nav','bb-folderbar'); bar.setAttribute('aria-label','Папки BetterBitrix');
-      const more=btn('⚙',()=>openEditor(state.active || state.folders[0]?.id || null),'bb-folderset');
+      const more=tile('Править','settings',()=>openEditor(state.active || state.folders[0]?.id || null),'bb-folderset');
       more.title='Управление папками';more.setAttribute('aria-label',more.title);
-      const add=btn('+',()=>openEditor(null),'bb-folderadd');
+      const add=tile('Создать','add',()=>openEditor(null),'bb-folderadd');
       add.title='Создать папку';add.setAttribute('aria-label',add.title);
-      bar.append(tabs,mini,add,more);
+      const rail=create('div','bb-folderrailinner');
+      const controls=create('div','bb-foldercontrols');controls.append(add,more);
+      rail.append(tabs,controls);bar.append(rail);
       const extras=create('div','bb-folderextras');
 
       function save(next) {
@@ -3258,22 +3266,34 @@
         tabFocus=id;
         if(!save({...state,active:id})) refresh();
       }
-      mini.addEventListener('change',()=>select(mini.value));
 
+
+      function tile(label,icon,activate,cls='') {
+        const paths={
+          chats:'<path d="M20 11a7 7 0 0 1-7 7H8l-4 3v-6a7 7 0 0 1 5-11h4a7 7 0 0 1 7 7Z"/><path d="M8 11h8"/>',
+          folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M3 10h18"/>',
+          add:'<path d="M12 5v14M5 12h14"/>',
+          settings:'<path d="M3 6h7m4 0h7M3 12h11m4 0h3M3 18h3m4 0h11"/><circle cx="12" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="18" r="2"/>'
+        };
+        const button=btn('',activate,cls);
+        const graphic=create('span','bb-foldericon');graphic.setAttribute('aria-hidden','true');
+        graphic.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+paths[icon]+'</svg>';
+        button.append(graphic,create('span','bb-folderlabel',label));
+        return button;
+      }
       function renderBar() {
         const stamp=JSON.stringify([state.active,state.folders.map(f=>[f.id,f.name])]);
         if(stamp===renderStamp) return;
         const focused=tabs.contains(document.activeElement);
-        renderStamp=stamp;tabs.replaceChildren();mini.replaceChildren();
+        renderStamp=stamp;tabs.replaceChildren();
         for(const f of [{id:'',name:'Все чаты'},...state.folders]) {
-          const button=btn('',()=>select(f.id));button.title=f.name;
-          button.append(create('span','bb-folderlabel',f.name));
-          if(f.id){const badge=create('span','bb-foldercount');badge.hidden=true;badge.setAttribute('aria-hidden','true');button.append(badge);}
+          const button=tile(f.name,f.id?'folder':'chats',()=>select(f.id));button.title=f.name;
+          if(f.id){const badge=create('span','bb-foldercount');badge.hidden=true;badge.setAttribute('aria-hidden','true');button.querySelector('.bb-foldericon').append(badge);}
           button.dataset.folderId=f.id;
           button.setAttribute('aria-pressed',String(f.id===state.active));
           if(f.id) button.addEventListener('contextmenu',event=>{event.preventDefault();openEditor(f.id);});
-          tabs.append(button);mini.add(new Option(f.name,f.id,false,f.id===state.active));
-          if(focused && f.id===tabFocus) button.focus({preventScroll:true});
+          tabs.append(button);
+          if((focused || tabFocus===f.id) && f.id===state.active) {if(focused) button.focus({preventScroll:true});button.scrollIntoView({block:'nearest',inline:'nearest'});}
         }
         more.hidden=!state.folders.length;
       }
@@ -3282,7 +3302,7 @@
       function syncUnread() {
         if(!uid || !state.folders.length || composer.account(window)!==uid) return;
         const counts=unreadCounts(uid,state.folders,rows);
-        [...tabs.children].forEach((button,index)=>{
+        [...tabs.children].forEach(button=>{
           const badge=button.querySelector('.bb-foldercount');
           if(!badge) return;
           const name=button.title;
@@ -3292,9 +3312,6 @@
           badge.hidden=!count;
           const label=value ? name+', непрочитанных: '+value : name;
           if(button.getAttribute('aria-label')!==label) button.setAttribute('aria-label',label);
-          const option=mini.options[index];
-          const optionLabel=value ? name+' ('+value+')' : name;
-          if(option && option.text!==optionLabel) option.text=optionLabel;
         });
       }
 
@@ -3372,8 +3389,7 @@
           for(const row of rows) row.surface.removeAttribute(hidden);
           rows=[];bar.remove();extras.remove();list=activeList;root=activeRoot;
           if(!list || !root) return;
-          const header=root.querySelector('.bx-im-list-container-recent__header_container');
-          if(header) header.after(bar);else root.prepend(bar);
+          root.before(bar);
           const target=list.querySelector('.bx-im-list-recent__scroll-container') ?? list;
           target.prepend(extras);
           controller=new MutationObserver(records=>{
