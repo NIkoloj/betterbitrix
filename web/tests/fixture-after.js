@@ -96,6 +96,10 @@
     rail().querySelector('.bb-folderadd').click();
     let modal=manager();
     modal.querySelector('[aria-label="Название папки"]').value='Работа';
+    const palette=modal.querySelector('.bb-foldericon-grid');
+    check(palette.children.length===18,'editor exposes a fixed palette of 18 local icons');
+    palette.querySelector('[data-icon-choice="work"]').click();
+    check(palette.querySelector('[data-icon-choice="work"]').getAttribute('aria-pressed')==='true','clicking a palette item selects it');
     check(['Тестовый чат 1','Тестовый чат 2','Канал','Открытая линия'].every(name=>selectBox(modal,name)),
       'picker reads personal, native Vue group, production vnode channel and model-only open line');
     selectBox(modal,'Тестовый чат 1').click();
@@ -103,6 +107,7 @@
     selectBox(modal,'Открытая линия').click();
     btn(modal,'Сохранить').click();
     await waitFor(()=>!manager()&&first(),'folder created');
+    check(first().querySelector('[data-icon="work"]')&&first().draggable&&!all().draggable,'custom icon renders on a draggable folder; All chats stays fixed');
     check(visible(row1)&&!visible(row2)&&visible(row3)&&first().getAttribute('aria-pressed')==='true',
       'folder shows only member chats in original native rows');
 
@@ -157,11 +162,14 @@
 
     first().dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
     modal=manager();modal.querySelector('[aria-label="Название папки"]').value='Команда';
+    check(modal.querySelector('[data-icon-choice="work"]').getAttribute('aria-pressed')==='true','reopening the editor restores the saved icon');
+    modal.querySelector('[data-icon-choice="team"]').click();
     selectBox(modal,'Тестовый чат 2').click();
     selectBox(modal,'Канал').click();
     btn(modal,'Сохранить').click();
     await waitFor(()=>!manager()&&btn(tabs(),'Команда'),'rename and edit');
     check(visible(row1)&&visible(row2)&&!visible(row3),'editing changes membership and title');
+    check(btn(tabs(),'Команда').querySelector('[data-icon="team"]'),'changing an existing icon updates the rail');
     rail().querySelector('.bb-folderadd').click();
     modal=manager();modal.querySelector('[aria-label="Название папки"]').value='Вторая';
     selectBox(modal,'Тестовый чат 1').click();btn(modal,'Сохранить').click();
@@ -181,8 +189,29 @@
     user='72';
     await waitFor(()=>btn(tabs(),'Вторая')&&!visible(row2),'saved active folder reloads on account re-entry');
     rail().querySelector('.bb-folderset').click();
-    modal=manager();btn(modal,'← Левее').click();
+    modal=manager();btn(modal,'↑ Выше').click();
     check(tabs().querySelectorAll('button')[1].querySelector('.bb-folderlabel').textContent==='Вторая','folders can be reordered without changing their chats');
+
+    btn(modal,'Закрыть').click();
+    await waitFor(()=>!manager(),'folder order editor closes');
+    const drag=(target,type,y,dt)=>target.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,clientY:y,dataTransfer:dt}));
+    const second=btn(tabs(),'Вторая'),team=btn(tabs(),'Команда');
+    const dt=new DataTransfer();
+    const teamBottom=()=>team.getBoundingClientRect().bottom-2;
+    drag(second,'dragstart',0,dt);
+    drag(all(),'drop',0,dt);
+    check(tabs().children[0]===all()&&tabs().children[1]===second,'dropping on All chats does not move it or the folder');
+    drag(second,'dragstart',0,dt);
+    drag(team,'dragover',teamBottom(),dt);
+    check(team.classList.contains('bb-folderdrop-after'),'dragging highlights the insertion edge');
+    drag(team,'drop',teamBottom(),dt);
+    await waitFor(()=>btn(tabs(),'Вторая')===tabs().children[2],'drop reorders custom folders');
+    const sorted=JSON.parse(localStorage.getItem('betterbitrix:chat-folders:v1:72'));
+    check(sorted.folders[0].name==='Команда'&&sorted.folders[0].icon==='team'&&sorted.active===sorted.folders[1].id,
+      'dragging persists order, keeps icon and does not change the active folder');
+    check(tabs().children[0]===all()&&visible(row1)&&!visible(row2),'active folder and native filtering are unchanged by drag');
+    rail().querySelector('.bb-folderset').click();
+    modal=manager();
     btn(modal,'Удалить папку').click();
     check(Boolean(btn(modal,'Подтвердить удаление')),'folder deletion asks before removing membership');
     btn(modal,'Подтвердить удаление').click();

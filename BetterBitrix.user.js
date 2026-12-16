@@ -3084,12 +3084,45 @@
         return /^(?:(?:chat|sg|imol\|)?[1-9]\d{0,14}|imol\|[a-z0-9_][a-z0-9_|-]{0,80})$/i.test(value) ? value : '';
       };
       const cleanName = value => String(value ?? '').replace(/[\u0000-\u001f\u007f]/g,'').trim().slice(0,40);
+
+      // Static, local icons only. Stored values are keys, never markup or URLs.
+      const paths=Object.freeze({
+        chats:'<path d="M20 11a7 7 0 0 1-7 7H8l-4 3v-6a7 7 0 0 1 5-11h4a7 7 0 0 1 7 7Z"/><path d="M8 11h8"/>',
+        folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M3 10h18"/>',
+        work:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V4h8v3M3 12c5 3 13 3 18 0m-9 0v4"/>',
+        news:'<path d="M4 10v4h4l9 4V6l-9 4H4Zm4 4 2 6m10-11 2-1m-2 7 2 1"/>',
+        person:'<circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>',
+        team:'<circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1m1-15a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5v1"/>',
+        star:'<path d="m12 3 2.8 5.7 6.3.9-4.5 4.4 1 6.3-5.6-3-5.6 3 1-6.3-4.5-4.4 6.3-.9Z"/>',
+        art:'<path d="m14 5 5-3 3 3-3 5-8 7-4-4Z"/><path d="M8 14c-4-.6-4 3.8-6 6 4 1 8 0 8-4"/>',
+        game:'<path d="M7 8h10a4 4 0 0 1 4 3l1 5c.4 3-2.7 4-4.3 2L15 15H9l-2.7 3c-1.6 2-4.7 1-4.3-2l1-5a4 4 0 0 1 4-3Z"/><path d="M5 12h5m-2.5-2.5v5m8.5-2.5h.02m2-.01h.02"/>',
+        idea:'<path d="M9 18v-2a6 6 0 1 1 6 0v2m-6 1h6m-5 3h4"/>',
+        book:'<path d="M12 6C9 3 5 4 3 5v14c3-1 6-1 9 2 3-3 6-3 9-2V5c-2-1-6-2-9 1Zm0 0v15"/>',
+        heart:'<path d="M20.5 5.5a5 5 0 0 1 0 7.1L12 21l-8.5-8.4a5 5 0 0 1 7.1-7.1L12 7l1.4-1.5a5 5 0 0 1 7.1 0Z"/>',
+        home:'<path d="m3 11 9-8 9 8M5 10v11h14V10m-9 11v-6h4v6"/>',
+        bell:'<path d="M18 9a6 6 0 1 0-12 0c0 5-1 6-3 8h18c-2-2-3-3-3-8Zm-8 11a2 2 0 0 0 4 0"/>',
+        task:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2m-6 7 2 2 4-4m-6 8h6"/>',
+        video:'<rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/>',
+        chart:'<path d="M4 3v17h17M8 16v-4m4 4V8m4 8v-6m4 6V5"/>',
+        music:'<path d="M9 18V5l11-2v12M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="17" cy="15" rx="3" ry="2"/>',
+        bot:'<rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 7V3M2 12v4m20-4v4M8 13h.01m8 0h.01m-6 3h4"/>',
+        add:'<path d="M12 5v14M5 12h14"/>',
+        settings:'<path d="M3 6h7m4 0h7M3 12h11m4 0h3M3 18h3m4 0h11"/><circle cx="12" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="18" r="2"/>'
+      });
+      const iconLabels=Object.freeze({folder:'Папка',work:'Работа',news:'Новости',person:'Личное',team:'Команда',star:'Избранное',
+        art:'Арт',game:'Игры',idea:'Идеи',book:'Обучение',heart:'Сердце',home:'Дом',bell:'Уведомления',task:'Задачи',
+        video:'Видео',chart:'Статистика',music:'Музыка',bot:'Боты'});
+      const iconKey=value=>typeof value==='string' && Object.hasOwn(iconLabels,value)?value:'folder';
+      function paintIcon(node,icon) {
+        node.dataset.icon=icon;
+        node.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+paths[icon]+'</svg>';
+      }
       function normalize(saved) {
         const folders = [];
         for (const raw of Array.isArray(saved?.folders) ? saved.folders.slice(0,40) : []) {
           const name = cleanName(raw?.name);
           if (!name || !/^[a-z0-9-]{1,60}$/i.test(raw?.id ?? '') || folders.some(f => f.id === raw.id)) continue;
-          folders.push({ id:raw.id, name, chats:[...new Set((Array.isArray(raw.chats) ? raw.chats.slice(0,1500) : []).map(dialogId).filter(Boolean))] });
+          folders.push({ id:raw.id, name, icon:iconKey(raw.icon), chats:[...new Set((Array.isArray(raw.chats) ? raw.chats.slice(0,1500) : []).map(dialogId).filter(Boolean))] });
         }
         return { folders, active:folders.some(f => f.id === saved?.active) ? saved.active : '' };
       }
@@ -3227,7 +3260,19 @@
         '.bb-foldericon{position:relative;display:grid;place-items:center;width:25px;height:24px}',
         '.bb-foldericon svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}',
         '.bb-foldercontrols svg{width:17px;height:17px}',
+
         '.bb-folderlabel{max-width:100%;overflow:hidden;text-overflow:ellipsis}',
+        '.bb-foldertabs [draggable=true]{cursor:grab}',
+        '.bb-foldertabs .bb-folderdrag{opacity:.55;cursor:grabbing}',
+        '.bb-foldertabs .bb-folderdrop-before{box-shadow:inset 0 2px var(--bb-chat-link,#2380ac)}',
+        '.bb-foldertabs .bb-folderdrop-after{box-shadow:inset 0 -2px var(--bb-chat-link,#2380ac)}',
+        '.bb-foldericons{margin:8px 0;padding:0;border:0;min-inline-size:0}',
+        '.bb-foldericons legend{padding:0 0 4px;color:var(--bb-chat-muted,#485e70);font-size:12px}',
+        '.bb-foldericon-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}',
+        '.bb-folderbox .bb-foldericon-grid button{display:grid;justify-items:center;place-content:center;height:32px;min-width:0;padding:2px;border-color:transparent}',
+        '.bb-folderbox .bb-foldericon-grid button[aria-pressed=true]{color:var(--bb-chat-link,#126393);background:var(--bb-chat-raised,#e9f4fc);border-color:currentColor}',
+        '.bb-folderbox .bb-foldericon-grid svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}',
+
         '.bb-foldercount{position:absolute;inset-block-start:-4px;inset-inline-start:17px;display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:20px;background:var(--bb-alt-action,#06749d);color:var(--bb-alt-ink,#fff);font:700 10px/1 Arial,sans-serif;box-shadow:0 0 0 1px var(--bb-chat-bg,#f1f5f9)}',
         '.bb-foldercount[hidden],.bb-foldercontrols button[hidden]{display:none!important}',
         '.bb-folderbar button:focus-visible,.bb-folderbox button:focus-visible,.bb-folderextras button:focus-visible{outline:2px solid var(--bb-chat-link,#17699a);outline-offset:-2px}',
@@ -3282,29 +3327,79 @@
 
 
       function tile(label,icon,activate,cls='') {
-        const paths={
-          chats:'<path d="M20 11a7 7 0 0 1-7 7H8l-4 3v-6a7 7 0 0 1 5-11h4a7 7 0 0 1 7 7Z"/><path d="M8 11h8"/>',
-          folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M3 10h18"/>',
-          add:'<path d="M12 5v14M5 12h14"/>',
-          settings:'<path d="M3 6h7m4 0h7M3 12h11m4 0h3M3 18h3m4 0h11"/><circle cx="12" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="18" r="2"/>'
-        };
         const button=btn('',activate,cls);
         const graphic=create('span','bb-foldericon');graphic.setAttribute('aria-hidden','true');
-        graphic.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+paths[icon]+'</svg>';
+        paintIcon(graphic,icon);
         button.append(graphic,create('span','bb-folderlabel',label));
         return button;
       }
+
+      let dragging=null;
+      function clearDropMark() {
+        for(const node of tabs.querySelectorAll('.bb-folderdrop-before,.bb-folderdrop-after'))
+          node.classList.remove('bb-folderdrop-before','bb-folderdrop-after');
+      }
+      function clearDrag() {
+        dragging?.node.classList.remove('bb-folderdrag');
+        dragging=null;clearDropMark();
+      }
+      function bindDrag(button,id) {
+        button.draggable=true;
+        button.addEventListener('dragstart',event=>{
+          if(!enabled || !uid || composer.account(window)!==uid || !event.dataTransfer){event.preventDefault();return;}
+          clearDrag();dragging={id,owner:uid,node:button};
+          event.dataTransfer.effectAllowed='move';
+          event.dataTransfer.setData('text/plain','BetterBitrix');
+          button.classList.add('bb-folderdrag');
+        });
+        button.addEventListener('dragend',clearDrag);
+      }
+      function dropTarget(event) {
+        const node=event.target instanceof Element ? event.target.closest('button[data-folder-id]') : null;
+        const id=node?.dataset.folderId;
+        if(!enabled || !dragging || dragging.owner!==uid || !id || id===dragging.id || !tabs.contains(node)) return null;
+        const box=node.getBoundingClientRect();
+        return {node,id,after:event.clientY>=box.top+box.height/2};
+      }
+      tabs.addEventListener('dragover',event=>{
+        if(!dragging) return;
+        const target=dropTarget(event);
+        clearDropMark();
+        if(!target) return;
+        event.preventDefault();
+        if(event.dataTransfer) event.dataTransfer.dropEffect='move';
+        target.node.classList.add(target.after?'bb-folderdrop-after':'bb-folderdrop-before');
+        const box=tabs.getBoundingClientRect();
+        if(event.clientY>box.bottom-18) tabs.scrollTop+=8;
+        if(event.clientY<box.top+18) tabs.scrollTop-=8;
+      });
+      tabs.addEventListener('dragleave',event=>{if(!tabs.contains(event.relatedTarget))clearDropMark();});
+      tabs.addEventListener('drop',event=>{
+        if(!dragging) return;
+        event.preventDefault();
+        const target=dropTarget(event);
+        const from=dragging.id;
+        clearDrag();
+        if(!target) return;
+        const folder=state.folders.find(f=>f.id===from);
+        const folders=state.folders.filter(f=>f.id!==from);
+        const index=folders.findIndex(f=>f.id===target.id);
+        if(!folder||index<0) return;
+        folders.splice(index+(target.after?1:0),0,folder);
+        if(folders.some((f,i)=>f!==state.folders[i])) save({...state,folders});
+      });
+
       function renderBar() {
-        const stamp=JSON.stringify([state.active,state.folders.map(f=>[f.id,f.name])]);
+        const stamp=JSON.stringify([state.active,state.folders.map(f=>[f.id,f.name,f.icon])]);
         if(stamp===renderStamp) return;
         const focused=tabs.contains(document.activeElement);
-        renderStamp=stamp;tabs.replaceChildren();
+        clearDrag();renderStamp=stamp;tabs.replaceChildren();
         for(const f of [{id:'',name:'Все чаты'},...state.folders]) {
-          const button=tile(f.name,f.id?'folder':'chats',()=>select(f.id));button.title=f.name;
+          const button=tile(f.name,f.id?f.icon:'chats',()=>select(f.id));button.title=f.name;
           if(f.id){const badge=create('span','bb-foldercount');badge.hidden=true;badge.setAttribute('aria-hidden','true');button.querySelector('.bb-foldericon').append(badge);}
           button.dataset.folderId=f.id;
           button.setAttribute('aria-pressed',String(f.id===state.active));
-          if(f.id) button.addEventListener('contextmenu',event=>{event.preventDefault();openEditor(f.id);});
+          if(f.id) {bindDrag(button,f.id);button.addEventListener('contextmenu',event=>{event.preventDefault();openEditor(f.id);});}
           tabs.append(button);
           if((focused || tabFocus===f.id) && f.id===state.active) {if(focused) button.focus({preventScroll:true});button.scrollIntoView({block:'nearest',inline:'nearest'});}
         }
@@ -3391,7 +3486,7 @@
       function refresh() {
         pending=0;
         if(!enabled) {
-          editor?.close();controller?.disconnect();controller=null;
+          clearDrag();editor?.close();controller?.disconnect();controller=null;
           for(const row of rows) row.surface.removeAttribute(hidden);
           rows=[];list=null;root=null;bar.remove();extras.remove();
           return;
@@ -3438,7 +3533,20 @@
         const count=create('p');count.setAttribute('aria-live','polite');
         const help=create('p','','Здесь видны недавние чаты. Если нужного нет, открой его через обычный поиск Битрикса и вернись сюда.');
         const feedback=create('p');feedback.setAttribute('role','status');
-        let draft=new Set(), confirming=false;
+        let draft=new Set(), confirming=false,draftIcon='folder';
+
+        const iconPicker=create('fieldset','bb-foldericons');
+        iconPicker.append(create('legend','','Иконка папки'));
+        const iconGrid=create('div','bb-foldericon-grid');iconPicker.append(iconGrid);
+        function chooseIcon(value) {
+          draftIcon=iconKey(value);
+          for(const control of iconGrid.children) control.setAttribute('aria-pressed',String(control.dataset.iconChoice===draftIcon));
+        }
+        for(const [key,label] of Object.entries(iconLabels)) {
+          const control=btn('',()=>chooseIcon(key));
+          control.title=label;control.setAttribute('aria-label',label);control.dataset.iconChoice=key;
+          paintIcon(control,key);iconGrid.append(control);
+        }
         const actions=create('div','bb-folderline');
         const order=create('div','bb-folderline');
         function refreshOrder() {
@@ -3457,7 +3565,7 @@
             refreshOrder();
           } else feedback.textContent='Не удалось сохранить порядок папок.';
         }
-        const left=btn('← Левее',()=>move(-1)),right=btn('Правее →',()=>move(1));
+        const left=btn('↑ Выше',()=>move(-1)),right=btn('↓ Ниже',()=>move(1));
         order.append(left,right);
         const cancel=btn('Закрыть',()=>modal.close());
         const apply=btn('Сохранить',()=>{
@@ -3468,7 +3576,7 @@
           if(state.folders.some(f=>f.id!==chooser.value && cleanName(f.name).toLocaleLowerCase()===name.toLocaleLowerCase())){
             feedback.textContent='Папка с таким названием уже есть.';folderName.focus();return;
           }
-          const folder={id:chooser.value || crypto.randomUUID(),name,chats:[...draft]};
+          const folder={id:chooser.value || crypto.randomUUID(),name,icon:draftIcon,chats:[...draft]};
           const folders=chooser.value ? state.folders.map(f=>f.id===folder.id?folder:f) : [...state.folders,folder];
           if(save({folders,active:folder.id})) modal.close();else feedback.textContent='Не удалось сохранить папку в браузере.';
         },'bb-folderapply');
@@ -3495,7 +3603,7 @@
         }
         function edit(current) {
           const folder=state.folders.find(f=>f.id===current);
-          draft=new Set(folder?.chats ?? []);
+          draft=new Set(folder?.chats ?? []);chooseIcon(folder?.icon);
           folderName.value=folder?.name ?? '';chooser.value=folder?.id ?? '';
           filter.value='';feedback.textContent='';confirming=false;remove.textContent='Удалить папку';remove.hidden=!folder;
           showItems();refreshOrder();
@@ -3504,7 +3612,7 @@
         for(const f of state.folders) chooser.add(new Option(f.name,f.id));
         chooser.onchange=()=>edit(chooser.value);filter.oninput=showItems;
         actions.append(apply,remove,cancel);
-        modal.append(title,chooser,folderName,filter,count,pick,help,feedback,order,actions);
+        modal.append(title,chooser,folderName,iconPicker,filter,count,pick,help,feedback,order,actions);
         modal.addEventListener('close',()=>{modal.remove();editor=null;if(opener?.isConnected) opener.focus();});
         modal.addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target===folderName){event.preventDefault();apply.click();}});
         (root ?? document.body).append(modal);edit(id);modal.showModal();folderName.focus();
