@@ -1638,6 +1638,8 @@
   else document.addEventListener('DOMContentLoaded',applyChatTheme,{once:true});
 
   const cleanChatHeaderKey='cleanChatHeader';
+  const chatFoldersEnabledKey='chatFoldersEnabled';
+  const chatFoldersSettingEvent='betterbitrix:chat-folders-setting';
   const chatHeaderSelector='.app__header .air-header#header:has(#chat-menu)';
   const nativeTrackPath='/marketplace/app/80/';
   const nativeTrackURL=ORIGIN+nativeTrackPath;
@@ -1895,6 +1897,8 @@
         <div class="hint" id="zoneHint"></div>
         <label class="checkbox-label"><input id="cleanChatHeader" type="checkbox">Упрощённая шапка чатов</label>
         <div class="hint">Скрывает «Чаты», «Ещё», поиск и штатный трекер только в верхней шапке мессенджера.</div>
+        <label class="checkbox-label"><input id="chatFoldersEnabled" type="checkbox">Папки чатов</label>
+        <div class="hint">Показывать боковую панель папок. Если выключить, папки сохранятся, а список вернётся к обычному виду.</div>
         <label class="checkbox-label"><input id="showAllMeetings" type="checkbox">Показывать все сегодняшние звонки</label><div class="hint">Показывает все события календаря на сегодня. События без ссылки Zoom или Teams нельзя открыть.</div>
         <label class="field-label" for="dailyUrl">Ссылка на дейлик</label><input id="dailyUrl" type="url" inputmode="url" placeholder="https://…zoom.us/j/…" aria-label="Ссылка на дейлик Zoom или Teams"><div class="hint">Сохраняется только в этом браузере. После вставки нажми Enter или кликни вне поля.</div>
         <div class="row"><button id="configure">Настроить Bitrix</button><button id="cancel" hidden>Отменить настройку</button></div>
@@ -1904,6 +1908,13 @@
     document.body.appendChild(host);
     ui=Object.fromEntries([...shadow.querySelectorAll('[id]')].map(el=>[el.id,el]));
     ui.syncCompactChatList=mountCompactChatList();
+    const syncFolderPreference=()=>{ui.chatFoldersEnabled.checked=read(chatFoldersEnabledKey)!==false;};
+    syncFolderPreference();
+    ui.chatFoldersEnabled.onchange=()=>{
+      const enabled=ui.chatFoldersEnabled.checked;
+      try{localStorage.setItem(PREFIX+chatFoldersEnabledKey,JSON.stringify(enabled));}catch{/* current tab still works */}
+      window.dispatchEvent(new CustomEvent(chatFoldersSettingEvent,{detail:enabled}));
+    };
     ui.timeZone.options[0].textContent=`Автоматически — ${browserTimeZone()}`;
     if(typeof Intl.supportedValuesOf==='function') {
       const existing=new Set([...ui.timeZone.options].map(option=>option.value));
@@ -2042,6 +2053,7 @@
     window.addEventListener('storage',event=>{
       if(event.key===PREFIX+'layout' && !drag) {headerX=readHeaderX();position();}
       if(event.key===PREFIX+cleanChatHeaderKey || event.key===null) {cleanChatHeader=read(cleanChatHeaderKey)!==false;applyCleanHeader();}
+      if(event.key===PREFIX+chatFoldersEnabledKey || event.key===null) syncFolderPreference();
 
     });
     position();
@@ -3230,6 +3242,7 @@
       ].join('\n');
       (document.head ?? document.documentElement).append(style);
 
+      let enabled=read(chatFoldersEnabledKey)!==false;
       let list=null, root=null, controller=null, uid=null, state=normalize(null);
       let rows=[], available=new Map(), renderStamp='', extrasStamp='', pending=0;
       let editor=null, opener=null, tabFocus=null;
@@ -3365,6 +3378,12 @@
 
       function refresh() {
         pending=0;
+        if(!enabled) {
+          editor?.close();controller?.disconnect();controller=null;
+          for(const row of rows) row.surface.removeAttribute(hidden);
+          rows=[];list=null;root=null;bar.remove();extras.remove();
+          return;
+        }
         const activeList=document.querySelector(sidebar+' '+recent);
         const activeRoot=activeList?.closest(sidebar);
         const nextUser=composer.account(window);
@@ -3479,15 +3498,21 @@
         (root ?? document.body).append(modal);edit(id);modal.showModal();folderName.focus();
       }
 
+      window.addEventListener(chatFoldersSettingEvent,event=>{
+        enabled=event.detail!==false;refresh();
+      });
       window.addEventListener('storage',event=>{
+        if(event.key===PREFIX+chatFoldersEnabledKey || event.key===null) {
+          enabled=read(chatFoldersEnabledKey)!==false;refresh();
+        }
         if(uid && (event.key===keyFor(uid) || event.key===null)){
           const incoming=load(uid);state=normalize({...incoming,active:state.active});renderStamp='';queue();
         }
       });
-      const shell=new MutationObserver(()=>{if(!list?.isConnected) queue();});
+      const shell=new MutationObserver(()=>{if(enabled&&!list?.isConnected) queue();});
       shell.observe(document.body,{childList:true,subtree:true});
       setInterval(()=>{
-        if(document.hidden) return;
+        if(!enabled||document.hidden) return;
         if(composer.account(window)!==uid) queue();
         else if(root?.isConnected && state.folders.length) syncUnread();
       },1200);

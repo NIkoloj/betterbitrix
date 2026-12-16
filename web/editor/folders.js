@@ -184,6 +184,7 @@
   ].join('\n');
   (document.head ?? document.documentElement).append(style);
 
+  let enabled=read(chatFoldersEnabledKey)!==false;
   let list=null, root=null, controller=null, uid=null, state=normalize(null);
   let rows=[], available=new Map(), renderStamp='', extrasStamp='', pending=0;
   let editor=null, opener=null, tabFocus=null;
@@ -319,6 +320,12 @@
 
   function refresh() {
     pending=0;
+    if(!enabled) {
+      editor?.close();controller?.disconnect();controller=null;
+      for(const row of rows) row.surface.removeAttribute(hidden);
+      rows=[];list=null;root=null;bar.remove();extras.remove();
+      return;
+    }
     const activeList=document.querySelector(sidebar+' '+recent);
     const activeRoot=activeList?.closest(sidebar);
     const nextUser=composer.account(window);
@@ -433,15 +440,21 @@
     (root ?? document.body).append(modal);edit(id);modal.showModal();folderName.focus();
   }
 
+  window.addEventListener(chatFoldersSettingEvent,event=>{
+    enabled=event.detail!==false;refresh();
+  });
   window.addEventListener('storage',event=>{
+    if(event.key===PREFIX+chatFoldersEnabledKey || event.key===null) {
+      enabled=read(chatFoldersEnabledKey)!==false;refresh();
+    }
     if(uid && (event.key===keyFor(uid) || event.key===null)){
       const incoming=load(uid);state=normalize({...incoming,active:state.active});renderStamp='';queue();
     }
   });
-  const shell=new MutationObserver(()=>{if(!list?.isConnected) queue();});
+  const shell=new MutationObserver(()=>{if(enabled&&!list?.isConnected) queue();});
   shell.observe(document.body,{childList:true,subtree:true});
   setInterval(()=>{
-    if(document.hidden) return;
+    if(!enabled||document.hidden) return;
     if(composer.account(window)!==uid) queue();
     else if(root?.isConnected && state.folders.length) syncUnread();
   },1200);

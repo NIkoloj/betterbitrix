@@ -123,6 +123,24 @@
     await waitFor(()=>countBadge()?.textContent==='99+','large totals are capped visually');
     check(countBadge().parentElement.matches('.bb-foldericon') && first().getAttribute('aria-label').includes('99+'),
       'rail lays the accessible unread count over the folder icon');
+
+    const preference=document.querySelector('#b24-eight-hours-panel').shadowRoot.querySelector('#chatFoldersEnabled');
+    check(preference.checked,'chat folders are enabled by default');
+    preference.click();
+    check(!sidebar.parentElement.querySelector('.bb-folderbar')&&visible(row2)&&
+      JSON.parse(localStorage.getItem('b24-eight-hours-v1:chatFoldersEnabled'))===false,
+      'disabling folders immediately restores the native chat list');
+    check(JSON.parse(localStorage.getItem('betterbitrix:chat-folders:v1:72')).folders.length===1,
+      'disabling does not remove any saved folders');
+    preference.click();
+    await waitFor(()=>first()&&!visible(row2),'switching back restores active folder and its membership');
+    window.localStorage.setItem('b24-eight-hours-v1:chatFoldersEnabled','false');
+    window.dispatchEvent(new StorageEvent('storage',{key:'b24-eight-hours-v1:chatFoldersEnabled'}));
+    check(!preference.checked&&!sidebar.parentElement.querySelector('.bb-folderbar')&&visible(row2),
+      'setting changes from another page are applied to the sidebar and the checkbox');
+    window.localStorage.removeItem('b24-eight-hours-v1:chatFoldersEnabled');
+    window.dispatchEvent(new StorageEvent('storage',{key:'b24-eight-hours-v1:chatFoldersEnabled'}));
+    await waitFor(()=>preference.checked&&first()&&!visible(row2),'default restores the rail and saved selection');
     openLine.counter=0;nativeCount.textContent='99+';
     await waitFor(()=>countBadge()?.hidden,'restore original muted fixture without showing a count');
     row1.click();
