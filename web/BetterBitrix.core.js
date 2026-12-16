@@ -3220,14 +3220,14 @@
           const muted=mutedInDom.has(id) || (known && mute.some(member=>String(member)===uid));
           const counter=chat?.counter;
           const value=Number.isSafeInteger(counter) && counter>=0 ? Math.min(100,counter) : domCounts.get(id)||0;
-          if(value>0) {
+          // Use the same rule for the smart folder and its badge. If model mute
+          // status is unavailable, only a native visible unmuted badge qualifies.
+          const audible=muted ? 0 : known ? value : domCounts.get(id)||0;
+          if(audible>0) {
             ids.push(id);
             const title=chat?.name || chat?.title;
             if(typeof title==='string' && title.trim()) titles.set(id,title.trim().slice(0,160));
           }
-          // When mute status is unavailable, the native visible badge is the only
-          // fallback for the audible count. The smart view itself includes muted.
-          const audible=muted ? 0 : known ? value : domCounts.get(id)||0;
           notMuted.set(id,audible);total=Math.min(100,total+audible);
         }
         totals.set(unreadID,total);

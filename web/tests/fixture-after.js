@@ -151,19 +151,28 @@
     check(smart()===tabs().children[1]&&!smart().draggable,'Unread is a permanent, non-draggable tab');
     openLine.counter=4;nativeCount.textContent='2';
     smart().click();
-    check(smart().getAttribute('aria-pressed')==='true'&&visible(row1)&&!visible(row2)&&!visible(row3)&&
+
+    check(smart().getAttribute('aria-pressed')==='true'&&!visible(row1)&&!visible(row2)&&!visible(row3)&&
       btn(extra(),'Открытая линия')&&smart().querySelector('.bb-foldercount').textContent==='4',
-      'Unread includes muted and non-rendered chats but badge excludes muted messages');
+      'Unread excludes muted native chats from both the list and the badge');
     check(JSON.parse(localStorage.getItem('betterbitrix:chat-folders:v1:72')).folders.every(f=>f.id!=='@unread'),
       'the smart tab is not stored as editable user data');
+    openLine.muteList=[72];
+    await waitFor(()=>!btn(extra(),'Открытая линия')&&extra().textContent.includes('Нет непрочитанных сообщений')&&
+      smart().querySelector('.bb-foldercount').hidden,'muted-only Unread view is empty and has no badge');
+    openLine.muteList=[];
+    await waitFor(()=>btn(extra(),'Открытая линия')&&smart().querySelector('.bb-foldercount').textContent==='4',
+      'unmuting a model-only chat restores it without switching away');
+    openLine.counter=0;
+    await waitFor(()=>extra().textContent.includes('Нет непрочитанных сообщений'),'a read model-only chat disappears');
+    muteWrap.classList.remove('--muted');
+    await waitFor(()=>visible(row1)&&smart().querySelector('.bb-foldercount').textContent==='2','unmuting a native chat includes it');
     nativeCount.textContent='0';
     await waitFor(()=>!visible(row1)&&row1.isConnected,'a read chat disappears from Unread without being deleted');
-    openLine.counter=0;
-    await waitFor(()=>extra().textContent.includes('Нет непрочитанных сообщений')&&smart().querySelector('.bb-foldercount').hidden,
-      'model-only chat disappears after read and the empty tab stays available');
     nativeCount.textContent='2';
     await waitFor(()=>visible(row1),'new unread messages bring the native chat back automatically');
-    check(smart().querySelector('.bb-foldercount').hidden,'a muted-only Unread view has no badge');
+    muteWrap.classList.add('--muted');
+    await waitFor(()=>!visible(row1)&&smart().querySelector('.bb-foldercount').hidden,'muting the chat removes it again');
     all().click();
     check(visible(row1)&&visible(row2)&&visible(row3),'All chats remains complete after using the smart tab');
     first().click();
