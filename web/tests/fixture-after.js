@@ -50,6 +50,105 @@
       poll();
     });
   }
+
+  async function checkFolders() {
+    const sidebar=document.querySelector('#compact-test-list');
+    const row1=sidebar.querySelector('#compact-test-row-1');
+    const row2=sidebar.querySelector('#compact-test-row-2');
+    const list=sidebar.querySelector('.bx-im-list-recent__container');
+    const search=sidebar.querySelector('#compact-test-search');
+    row1.setAttribute('data-dialog-id','713');
+    row2.__vueParentComponent={props:{item:{dialogId:'chat724'}}};
+    const bucket=row2.closest('.bx-im-list-recent-item__wrap').parentElement;
+    const wrapped3=row2.closest('.bx-im-list-recent-item__wrap').cloneNode(true);
+    const row3=wrapped3.querySelector('.bx-im-list-recent-item__container'); row3.id='folder-channel';
+    row3.querySelector('.bx-im-list-recent-item__content_header').textContent='Канал';
+    bucket.append(wrapped3);
+    sidebar._vnode={el:sidebar,children:[{el:row3,props:{recentItem:{dialogId:'chat725'}}}]};
+    const priorMessage=BX.message;
+    let user='72';
+    BX.message=key=>key==='USER_ID'?user:priorMessage(key);
+    const priorMessenger=BX.Messenger;
+    BX.Messenger={v2:{Application:{Core:{getUserId:()=>Number(user),getStore:()=>({getters:{
+      'recent/getRecentCollection':[{dialogId:'imol|734'}],'chats/get':()=>({name:'Открытая линия'})
+    }})}}}};
+    const opened=[];
+    const priorRuntime=BX.Runtime;
+    BX.Runtime={loadExtension:async name=>({Messenger:{openChat:id=>opened.push([name,id])}})};
+    const btn=(within,text)=>Array.from(within.querySelectorAll('button')).find(b=>b.textContent===text);
+    const manager=()=>document.querySelector('.bb-folderbox[open]');
+    const tabs=()=>sidebar.querySelector('.bb-foldertabs');
+    const all=()=>btn(tabs(),'Все чаты');
+    const first=()=>btn(tabs(),'Работа');
+    const extra=()=>sidebar.querySelector('.bb-folderextras');
+    const selectBox=(modal,name)=>Array.from(modal.querySelectorAll('.bb-folderpick label')).find(l=>l.textContent===name)?.querySelector('input');
+    const visible=row=>getComputedStyle(row.closest('.bx-im-list-recent-item__wrap')).display!=='none';
+    let rowsClicked=0;
+    row1.addEventListener('click',()=>rowsClicked++);
+
+    await waitFor(()=>all()&&sidebar.querySelector('.bb-folderadd'),'folder navigation');
+    check(visible(row1)&&visible(row2)&&visible(row3),'All chats preserves native rows');
+    sidebar.querySelector('.bb-folderadd').click();
+    let modal=manager();
+    modal.querySelector('[aria-label="Название папки"]').value='Работа';
+    check(['Тестовый чат 1','Тестовый чат 2','Канал','Открытая линия'].every(name=>selectBox(modal,name)),
+      'picker reads personal, native Vue group, production vnode channel and model-only open line');
+    selectBox(modal,'Тестовый чат 1').click();
+    selectBox(modal,'Канал').click();
+    selectBox(modal,'Открытая линия').click();
+    btn(modal,'Сохранить').click();
+    await waitFor(()=>!manager()&&first(),'folder created');
+    check(visible(row1)&&!visible(row2)&&visible(row3)&&first().getAttribute('aria-pressed')==='true',
+      'folder shows only member chats in original native rows');
+    row1.click();
+    check(rowsClicked===1,'folder preserves native chat click handler');
+    btn(extra(),'Открытая линия').click();
+    await waitFor(()=>opened.length,'model-only chat opens');
+    check(opened[0].join(':')==='im.public:imol|734','unrendered member opens via native messenger');
+    search.style.display='block';
+    await waitFor(()=>visible(row2)&&sidebar.querySelector('.bb-folderbar').hidden,'native search bypasses filtering');
+    search.style.display='none';
+    await waitFor(()=>!visible(row2),'closing native search restores selected folder');
+    all().click();
+    check(visible(row2),'All chats restores every native row');
+
+    first().dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+    modal=manager();modal.querySelector('[aria-label="Название папки"]').value='Команда';
+    selectBox(modal,'Тестовый чат 2').click();
+    selectBox(modal,'Канал').click();
+    btn(modal,'Сохранить').click();
+    await waitFor(()=>!manager()&&btn(tabs(),'Команда'),'rename and edit');
+    check(visible(row1)&&visible(row2)&&!visible(row3),'editing changes membership and title');
+    sidebar.querySelector('.bb-folderadd').click();
+    modal=manager();modal.querySelector('[aria-label="Название папки"]').value='Вторая';
+    selectBox(modal,'Тестовый чат 1').click();btn(modal,'Сохранить').click();
+    await waitFor(()=>!manager()&&btn(tabs(),'Вторая'),'second folder');
+    const persisted=JSON.parse(localStorage.getItem('betterbitrix:chat-folders:v1:72'));
+    check(persisted.folders.length===2&&persisted.folders.every(folder=>folder.chats.includes('713'))&&
+      persisted.folders.every(folder=>!JSON.stringify(folder).includes('Тестовый')),
+      'one chat can belong to multiple folders; storage contains IDs, not chat names');
+    const toggler=sidebar.querySelector('[data-betterbitrix-chat-list-toggle]');
+    const wasCompact=toggler?.getAttribute('aria-pressed')==='true';
+    if(!wasCompact) toggler?.click();
+    check(getComputedStyle(sidebar.querySelector('.bb-foldermini')).display!=='none','compact mode retains a folder selector');
+    if(!wasCompact) toggler?.click();
+    user='84';
+    await waitFor(()=>!btn(tabs(),'Вторая')&&visible(row2),'folder state isolated by account');
+    user='72';
+    await waitFor(()=>btn(tabs(),'Вторая')&&!visible(row2),'saved active folder reloads on account re-entry');
+    sidebar.querySelector('.bb-folderset').click();
+    modal=manager();btn(modal,'← Левее').click();
+    check(tabs().querySelectorAll('button')[1].textContent==='Вторая','folders can be reordered without changing their chats');
+    btn(modal,'Удалить папку').click();
+    check(Boolean(btn(modal,'Подтвердить удаление')),'folder deletion asks before removing membership');
+    btn(modal,'Подтвердить удаление').click();
+    await waitFor(()=>!manager()&&!btn(tabs(),'Вторая')&&visible(row2),'delete active folder returns to all chats');
+    check(row1.isConnected&&row2.isConnected&&row3.isConnected,'deleting a folder does not delete any chat');
+    localStorage.removeItem('betterbitrix:chat-folders:v1:72');
+    window.dispatchEvent(new StorageEvent('storage',{key:'betterbitrix:chat-folders:v1:72'}));
+    BX.Messenger=priorMessenger;BX.Runtime=priorRuntime;BX.message=priorMessage;
+    delete sidebar._vnode;delete row2.__vueParentComponent;row1.removeAttribute('data-dialog-id');wrapped3.remove();
+  }
   const act = action => root.querySelector(`button[data-action="${action}"]`).click();
   async function open() {
     document.querySelector('[data-betterbitrix-editor="launch"]').shadowRoot.querySelector('button').click();
@@ -315,6 +414,7 @@
   }
 
   try {
+    await checkFolders();
     const timerHost = document.querySelector('#b24-eight-hours-panel');
     check(Boolean(timerHost), 'the existing BetterBitrix panel mounts with the editor');
     const timer = timerHost.shadowRoot;
