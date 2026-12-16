@@ -2,7 +2,7 @@ BetterBitrix userscript
 Version: 2.9.0
 
 Included:
-- optional vertical chat folders with unmuted-only unread badges and private per-account storage;
+- optional vertical chat folders with drag sorting, icon presets, an unmuted-only Unread view and local per-account storage;
 - native full-screen navigation for inline Disk images from the same chat message;
 - up to 12 recently sent KLIPY GIFs, shared between both pickers and saved locally per portal account;
 - four selectable dark palettes: Classic, Graphite, Discord and Mint;
