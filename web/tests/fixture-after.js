@@ -210,6 +210,67 @@
       'a bare inline image can also open in the native viewer');
     body.className = '';
     check(keptNative(photo) && opened.length === 4, 'Disk images outside the message list are unaffected');
+
+    // A Bitrix-style viewer discovers linked items by data-viewer-group-by.
+    const message = document.createElement('article');
+    message.className = 'bx-im-message-base__wrap';
+    const separate = document.createElement('article');
+    separate.setAttribute('data-message-id', 'next');
+    const nested = document.createElement('article');
+    nested.setAttribute('data-im-message-id', 'nested');
+    const makeInline = id => {
+      const row = document.createElement('div');
+      row.className = 'bx-im-message-default-content__text';
+      const a = document.createElement('a');
+      a.href = file.replace('/102/', '/' + id + '/');
+      a.target = '_blank';
+      const img = document.createElement('img');
+      img.src = a.href;
+      a.append(img);
+      row.append(a);
+      return { row, a, img };
+    };
+    const [first, middle, last, other, inner, native, external] = [102, 103, 104, 105, 106, 107, 108].map(makeInline);
+    native.a.setAttribute('data-viewer', '');
+    native.a.setAttribute('data-viewer-group-by', 'native');
+    external.a.href = 'https://outside.invalid/image.png';
+    nested.append(inner.row);
+    message.append(first.row, middle.row, nested, native.row, external.row, last.row);
+    separate.append(other.row);
+    document.querySelector('section').append(message, separate);
+
+    let group, items, index;
+    BX.UI.Viewer.Instance.openByNode = item => {
+      group = item.dataset.viewerGroupBy;
+      items = group ? [...document.querySelectorAll('[data-viewer][data-viewer-group-by="' + group + '"]')] : [item];
+      index = items.indexOf(item);
+    };
+    check(!keptNative(middle.img) && Boolean(group) && index === 1 && items.length === 3 &&
+      items[0] === first.a && items[1] === middle.a && items[2] === last.a &&
+      items.every(item => item.dataset.src?.startsWith(location.origin + '/disk/')),
+      'full screen opens on the clicked image and groups only the same message in visual order');
+    check([first, middle, last].every(({ a }) => a.target === '_blank' && a.href === a.dataset.src) &&
+      native.a.dataset.viewerGroupBy === 'native' && !other.a.hasAttribute('data-viewer') &&
+      !inner.a.hasAttribute('data-viewer') && !external.a.hasAttribute('data-viewer'),
+      'gallery leaves original links, unrelated messages and native attachments intact');
+
+    const next = document.createElement('button');
+    next.onclick = () => { index += 1; };
+    document.body.append(next);
+    next.click();
+    check(index === 2 && items[index].dataset.src === last.a.href,
+      'viewer control can advance to the last item without losing its data');
+    next.remove();
+    check(!keptNative(other.img) && !group && items.length === 1 &&
+      [first, middle, last].every(({ a }) => !a.hasAttribute('data-viewer-group-by')),
+      'the next message opens by itself and the prior gallery is cleaned up');
+
+    BX.UI.Viewer.Instance.openByNode = () => false;
+    check(keptNative(first.img) && [first, middle, last].every(({ a }) => !a.hasAttribute('data-viewer')),
+      'if gallery opening fails, download and original links stay available');
+    message.remove();
+    separate.remove();
+
     body.remove();
     delete BX.UI;
   }
