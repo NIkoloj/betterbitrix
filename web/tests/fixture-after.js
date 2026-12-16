@@ -69,13 +69,14 @@
     let user='72';
     BX.message=key=>key==='USER_ID'?user:priorMessage(key);
     const priorMessenger=BX.Messenger;
+    const openLine={name:'Открытая линия',counter:3,muteList:[]};
     BX.Messenger={v2:{Application:{Core:{getUserId:()=>Number(user),getStore:()=>({getters:{
-      'recent/getRecentCollection':[{dialogId:'imol|734'}],'chats/get':()=>({name:'Открытая линия'})
+      'recent/getRecentCollection':[{dialogId:'imol|734'}],'chats/get':id=>id==='imol|734'?openLine:null
     }})}}}};
     const opened=[];
     const priorRuntime=BX.Runtime;
     BX.Runtime={loadExtension:async name=>({Messenger:{openChat:id=>opened.push([name,id])}})};
-    const btn=(within,text)=>Array.from(within.querySelectorAll('button')).find(b=>b.textContent===text);
+    const btn=(within,text)=>Array.from(within.querySelectorAll('button')).find(b=>(b.querySelector('.bb-folderlabel')?.textContent ?? b.textContent)===text);
     const manager=()=>document.querySelector('.bb-folderbox[open]');
     const tabs=()=>sidebar.querySelector('.bb-foldertabs');
     const all=()=>btn(tabs(),'Все чаты');
@@ -100,6 +101,26 @@
     await waitFor(()=>!manager()&&first(),'folder created');
     check(visible(row1)&&!visible(row2)&&visible(row3)&&first().getAttribute('aria-pressed')==='true',
       'folder shows only member chats in original native rows');
+
+    const countBadge=()=>first()?.querySelector('.bb-foldercount');
+    check(countBadge()?.textContent==='3'&&!countBadge().hidden&&!all().querySelector('.bb-foldercount'),
+      'counts only unmuted messages, including chats outside native rows; All chats stays unchanged');
+    const muteWrap=row1.querySelector('.bx-im-list-recent-item__counters_wrap');
+    const nativeCount=muteWrap.querySelector('.bx-im-list-recent-item__counter_number');
+    nativeCount.textContent='7';muteWrap.classList.remove('--muted');
+    await waitFor(()=>countBadge()?.textContent==='10','unmuting a visible chat updates the folder sum');
+    nativeCount.firstChild.nodeValue='2';
+    await waitFor(()=>countBadge()?.textContent==='5','reading messages updates native counter text without rebuilding the folder');
+    openLine.muteList=[72];
+    await waitFor(()=>countBadge()?.textContent==='2','muting a non-rendered chat removes its unread messages');
+    muteWrap.classList.add('--muted');
+    await waitFor(()=>countBadge()?.hidden,'zero count does not render a pill');
+    openLine.muteList=[];openLine.counter=130;
+    await waitFor(()=>countBadge()?.textContent==='99+','large totals are capped visually');
+    check(sidebar.querySelector('.bb-foldermini').selectedOptions[0].text.includes('(99+)'),
+      'compact folder selector shows unread counts');
+    openLine.counter=0;nativeCount.textContent='99+';
+    await waitFor(()=>countBadge()?.hidden,'restore original muted fixture without showing a count');
     row1.click();
     check(rowsClicked===1,'folder preserves native chat click handler');
     btn(extra(),'Открытая линия').click();
@@ -138,7 +159,7 @@
     await waitFor(()=>btn(tabs(),'Вторая')&&!visible(row2),'saved active folder reloads on account re-entry');
     sidebar.querySelector('.bb-folderset').click();
     modal=manager();btn(modal,'← Левее').click();
-    check(tabs().querySelectorAll('button')[1].textContent==='Вторая','folders can be reordered without changing their chats');
+    check(tabs().querySelectorAll('button')[1].querySelector('.bb-folderlabel').textContent==='Вторая','folders can be reordered without changing their chats');
     btn(modal,'Удалить папку').click();
     check(Boolean(btn(modal,'Подтвердить удаление')),'folder deletion asks before removing membership');
     btn(modal,'Подтвердить удаление').click();

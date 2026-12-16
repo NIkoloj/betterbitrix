@@ -3116,12 +3116,16 @@
         });
       }
 
+      function chatGetters(uid) {
+        try {
+          const core=window.BX?.Messenger?.v2?.Application?.Core;
+          return String(core?.getUserId())===uid ? core.getStore()?.getters : null;
+        } catch { return null; }
+      }
       function modelRows(uid) {
         const result=new Map();
         try {
-          const core=window.BX?.Messenger?.v2?.Application?.Core;
-          if(String(core?.getUserId())!==uid) return result;
-          const getters=core.getStore()?.getters;
+          const getters=chatGetters(uid);
           const rows=getters?.['recent/getRecentCollection'];
           const chatFor=getters?.['chats/get'];
           if(!Array.isArray(rows) || typeof chatFor!=='function') return result;
@@ -3134,6 +3138,45 @@
           }
         } catch { /* Older Bitrix can still expose native visible rows. */ }
         return result;
+      }
+
+
+      function unreadCounts(uid, folders, rows) {
+        const chatFor=chatGetters(uid)?.['chats/get'];
+        const domCounts=new Map(), mutedInDom=new Set(), totals=new Map();
+        for(const entry of rows) {
+          if(!entry.id) continue;
+          const badge=entry.row.querySelector('.bx-im-list-recent-item__counter_number');
+          if(!badge) continue;
+          if(badge.closest('.--muted') || entry.row.classList.contains('--muted')) {
+            mutedInDom.add(entry.id);continue;
+          }
+          const text=badge.textContent.trim().replace(/\s/g,'');
+          if(/^\d{1,9}\+?$/.test(text)) {
+            const value=Math.min(100,Number.parseInt(text,10)+(text.endsWith('+')?1:0));
+            domCounts.set(entry.id,Math.max(value,domCounts.get(entry.id)||0));
+          }
+        }
+        const cached=new Map();
+        function unread(id) {
+          if(cached.has(id)) return cached.get(id);
+          let value=0;
+          if(!mutedInDom.has(id)) {
+            let chat;
+            try { if(typeof chatFor==='function') chat=chatFor(id,true); } catch { /* No matching native model. */ }
+            const mute=chat?.muteList;
+            const known=Array.isArray(mute) && mute.every(member=>/^[1-9]\d{0,14}$/.test(String(member)));
+            const muted=known && mute.some(member=>String(member)===uid);
+            if(!muted) {
+              const counter=chat?.counter;
+              if(known && Number.isSafeInteger(counter) && counter>=0) value=Math.min(100,counter);
+              else value=domCounts.get(id)||0;
+            }
+          }
+          cached.set(id,value);return value;
+        }
+        for(const folder of folders) totals.set(folder.id,Math.min(100,folder.chats.reduce((sum,id)=>sum+unread(id),0)));
+        return totals;
       }
 
       const create=(tag,cls='',text='')=>{
@@ -3151,7 +3194,10 @@
         '.bb-folderbar button,.bb-folderbox button,.bb-folderextras button{font:inherit;color:inherit;background:transparent;border:0;border-radius:6px;cursor:pointer;padding:7px;white-space:nowrap}',
         '.bb-folderbar button:hover,.bb-folderbox button:hover,.bb-folderextras button:hover{background:var(--bb-chat-hover,#eef4f9)}',
         '.bb-foldertabs button[aria-pressed=true]{color:var(--bb-chat-link,#126393);background:var(--bb-chat-raised,#e9f4fc);font-weight:700}',
-        '.bb-foldertabs button{max-width:145px;overflow:hidden;text-overflow:ellipsis;flex:none}',
+        '.bb-foldertabs button{display:inline-flex;align-items:center;gap:5px;max-width:160px;min-width:0;flex:none}',
+        '.bb-folderlabel{min-width:0;overflow:hidden;text-overflow:ellipsis}',
+        '.bb-foldercount{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:20px;background:var(--bb-alt-action,#06749d);color:var(--bb-alt-ink,#fff);font:700 10px/1 Arial,sans-serif;flex:none}',
+        '.bb-foldercount[hidden]{display:none!important}',
         '.bb-folderbar button:focus-visible,.bb-folderbox button:focus-visible,.bb-folderextras button:focus-visible{outline:2px solid var(--bb-chat-link,#17699a);outline-offset:-2px}',
         '.bb-foldermini{display:none;font:inherit;color:inherit;background:var(--bb-chat-panel,#fff);border:0;min-width:0;width:100%}',
         '[data-betterbitrix-compact-chat-list] .bb-foldertabs{display:none}',
@@ -3208,7 +3254,9 @@
         const focused=tabs.contains(document.activeElement);
         renderStamp=stamp;tabs.replaceChildren();mini.replaceChildren();
         for(const f of [{id:'',name:'Все чаты'},...state.folders]) {
-          const button=btn(f.name,()=>select(f.id));button.title=f.name;
+          const button=btn('',()=>select(f.id));button.title=f.name;
+          button.append(create('span','bb-folderlabel',f.name));
+          if(f.id){const badge=create('span','bb-foldercount');badge.hidden=true;badge.setAttribute('aria-hidden','true');button.append(badge);}
           button.dataset.folderId=f.id;
           button.setAttribute('aria-pressed',String(f.id===state.active));
           if(f.id) button.addEventListener('contextmenu',event=>{event.preventDefault();openEditor(f.id);});
@@ -3216,6 +3264,26 @@
           if(focused && f.id===tabFocus) button.focus({preventScroll:true});
         }
         more.hidden=!state.folders.length;
+      }
+
+
+      function syncUnread() {
+        if(!uid || !state.folders.length || composer.account(window)!==uid) return;
+        const counts=unreadCounts(uid,state.folders,rows);
+        [...tabs.children].forEach((button,index)=>{
+          const badge=button.querySelector('.bb-foldercount');
+          if(!badge) return;
+          const name=button.title;
+          const count=counts.get(button.dataset.folderId)||0;
+          const value=count>99?'99+':count?String(count):'';
+          if(badge.textContent!==value) badge.textContent=value;
+          badge.hidden=!count;
+          const label=value ? name+', непрочитанных: '+value : name;
+          if(button.getAttribute('aria-label')!==label) button.setAttribute('aria-label',label);
+          const option=mini.options[index];
+          const optionLabel=value ? name+' ('+value+')' : name;
+          if(option && option.text!==optionLabel) option.text=optionLabel;
+        });
       }
 
       function model() {
@@ -3299,12 +3367,12 @@
           controller=new MutationObserver(records=>{
             if(records.some(r=>!bar.contains(r.target)&&!extras.contains(r.target)&&!editor?.contains(r.target))) queue();
           });
-          controller.observe(root,{childList:true,subtree:true,attributes:true,attributeFilter:[...domNames,'data-chat-id','data-im-chat-id','style','class','hidden']});
+          controller.observe(root,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:[...domNames,'data-chat-id','data-im-chat-id','style','class','hidden']});
         }
         if(!list) return;
         rows=readRows(list);
         if(uid && (state.active || editor?.open)) model();
-        renderBar();applyRows();
+        renderBar();applyRows();syncUnread();
       }
       function queue(){if(!pending) pending=requestAnimationFrame(refresh);}
       function openEditor(id) {
@@ -3402,7 +3470,11 @@
       });
       const shell=new MutationObserver(()=>{if(!list?.isConnected) queue();});
       shell.observe(document.body,{childList:true,subtree:true});
-      setInterval(()=>{if(!document.hidden && composer.account(window)!==uid) queue();},1200);
+      setInterval(()=>{
+        if(document.hidden) return;
+        if(composer.account(window)!==uid) queue();
+        else if(root?.isConnected && state.folders.length) syncUnread();
+      },1200);
       refresh();
     })();
 
