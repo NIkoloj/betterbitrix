@@ -8,6 +8,7 @@
   const wrap = '.bx-im-list-recent-item__wrap';
   const search = '.bx-im-chat-search__container';
   const hidden = 'data-bb-folder-excluded';
+  const unreadID='@unread';
   const keyFor = id => 'betterbitrix:chat-folders:v1:' + id;
   const dialogId = input => {
     const value = typeof input === 'string' || typeof input === 'number' ? String(input) : '';
@@ -18,6 +19,7 @@
   // Static, local icons only. Stored values are keys, never markup or URLs.
   const paths=Object.freeze({
     chats:'<path d="M20 11a7 7 0 0 1-7 7H8l-4 3v-6a7 7 0 0 1 5-11h4a7 7 0 0 1 7 7Z"/><path d="M8 11h8"/>',
+    unread:'<path d="M19 11a7 7 0 0 1-7 7H8l-4 3v-6a7 7 0 1 1 15-4Z"/><circle cx="19" cy="5" r="3" fill="currentColor" stroke="var(--bb-chat-bg,#f1f5f9)"/>',
     folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M3 10h18"/>',
     work:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V4h8v3M3 12c5 3 13 3 18 0m-9 0v4"/>',
     news:'<path d="M4 10v4h4l9 4V6l-9 4H4Zm4 4 2 6m10-11 2-1m-2 7 2 1"/>',
@@ -54,7 +56,7 @@
       if (!name || !/^[a-z0-9-]{1,60}$/i.test(raw?.id ?? '') || folders.some(f => f.id === raw.id)) continue;
       folders.push({ id:raw.id, name, icon:iconKey(raw.icon), chats:[...new Set((Array.isArray(raw.chats) ? raw.chats.slice(0,1500) : []).map(dialogId).filter(Boolean))] });
     }
-    return { folders, active:folders.some(f => f.id === saved?.active) ? saved.active : '' };
+    return { folders, active:saved?.active===unreadID || folders.some(f => f.id === saved?.active) ? saved.active : '' };
   }
   function load(uid) {
     try { return normalize(JSON.parse(localStorage.getItem(keyFor(uid)))); } catch { return normalize(null); }
@@ -128,42 +130,51 @@
   }
 
 
-  function unreadCounts(uid, folders, rows) {
-    const chatFor=chatGetters(uid)?.['chats/get'];
-    const domCounts=new Map(), mutedInDom=new Set(), totals=new Map();
+
+  function unreadSnapshot(uid, folders, rows) {
+    const getters=chatGetters(uid);
+    const chatFor=getters?.['chats/get'];
+    const domCounts=new Map(), mutedInDom=new Set(), totals=new Map(), titles=new Map();
+    const knownIds=new Set(rows.map(entry=>entry.id).filter(Boolean));
+    const nativeRecent=getters?.['recent/getRecentCollection'];
+    if(Array.isArray(nativeRecent)) for(const row of nativeRecent) {
+      const id=dialogId(row?.dialogId);if(id) knownIds.add(id);
+    }
+    for(const folder of folders) for(const id of folder.chats) knownIds.add(id);
     for(const entry of rows) {
       if(!entry.id) continue;
       const badge=entry.row.querySelector('.bx-im-list-recent-item__counter_number');
       if(!badge) continue;
-      if(badge.closest('.--muted') || entry.row.classList.contains('--muted')) {
-        mutedInDom.add(entry.id);continue;
-      }
+      if(badge.closest('.--muted') || entry.row.classList.contains('--muted')) mutedInDom.add(entry.id);
       const text=badge.textContent.trim().replace(/\s/g,'');
       if(/^\d{1,9}\+?$/.test(text)) {
         const value=Math.min(100,Number.parseInt(text,10)+(text.endsWith('+')?1:0));
         domCounts.set(entry.id,Math.max(value,domCounts.get(entry.id)||0));
       }
     }
-    const cached=new Map();
-    function unread(id) {
-      if(cached.has(id)) return cached.get(id);
-      let value=0;
-      if(!mutedInDom.has(id)) {
-        let chat;
-        try { if(typeof chatFor==='function') chat=chatFor(id,true); } catch { /* No matching native model. */ }
-        const mute=chat?.muteList;
-        const known=Array.isArray(mute) && mute.every(member=>/^[1-9]\d{0,14}$/.test(String(member)));
-        const muted=known && mute.some(member=>String(member)===uid);
-        if(!muted) {
-          const counter=chat?.counter;
-          if(known && Number.isSafeInteger(counter) && counter>=0) value=Math.min(100,counter);
-          else value=domCounts.get(id)||0;
-        }
+    const ids=[], notMuted=new Map();
+    let total=0;
+    for(const id of knownIds) {
+      let chat;
+      try { if(typeof chatFor==='function') chat=chatFor(id,true); } catch { /* No matching native model. */ }
+      const mute=chat?.muteList;
+      const known=Array.isArray(mute) && mute.every(member=>/^[1-9]\d{0,14}$/.test(String(member)));
+      const muted=mutedInDom.has(id) || (known && mute.some(member=>String(member)===uid));
+      const counter=chat?.counter;
+      const value=Number.isSafeInteger(counter) && counter>=0 ? Math.min(100,counter) : domCounts.get(id)||0;
+      if(value>0) {
+        ids.push(id);
+        const title=chat?.name || chat?.title;
+        if(typeof title==='string' && title.trim()) titles.set(id,title.trim().slice(0,160));
       }
-      cached.set(id,value);return value;
+      // When mute status is unavailable, the native visible badge is the only
+      // fallback for the audible count. The smart view itself includes muted.
+      const audible=muted ? 0 : known ? value : domCounts.get(id)||0;
+      notMuted.set(id,audible);total=Math.min(100,total+audible);
     }
-    for(const folder of folders) totals.set(folder.id,Math.min(100,folder.chats.reduce((sum,id)=>sum+unread(id),0)));
-    return totals;
+    totals.set(unreadID,total);
+    for(const folder of folders) totals.set(folder.id,Math.min(100,folder.chats.reduce((sum,id)=>sum+(notMuted.get(id)||0),0)));
+    return {totals,ids,titles};
   }
 
   const create=(tag,cls='',text='')=>{
@@ -235,7 +246,7 @@
   let editor=null, opener=null, tabFocus=null;
   const tabs=create('div','bb-foldertabs'); tabs.setAttribute('aria-label','Папки чатов');
   const bar=create('nav','bb-folderbar'); bar.setAttribute('aria-label','Папки BetterBitrix');
-  const more=tile('Править','settings',()=>openEditor(state.active || state.folders[0]?.id || null),'bb-folderset');
+  const more=tile('Править','settings',()=>openEditor(state.folders.find(f=>f.id===state.active)?.id || state.folders[0]?.id || null),'bb-folderset');
   more.title='Управление папками';more.setAttribute('aria-label',more.title);
   const add=tile('Создать','add',()=>openEditor(null),'bb-folderadd');
   add.title='Создать папку';add.setAttribute('aria-label',add.title);
@@ -287,7 +298,7 @@
   function dropTarget(event) {
     const node=event.target instanceof Element ? event.target.closest('button[data-folder-id]') : null;
     const id=node?.dataset.folderId;
-    if(!enabled || !dragging || dragging.owner!==uid || !id || id===dragging.id || !tabs.contains(node)) return null;
+    if(!enabled || !dragging || dragging.owner!==uid || !id || id===unreadID || id===dragging.id || !tabs.contains(node)) return null;
     const box=node.getBoundingClientRect();
     return {node,id,after:event.clientY>=box.top+box.height/2};
   }
@@ -324,12 +335,12 @@
     if(stamp===renderStamp) return;
     const focused=tabs.contains(document.activeElement);
     clearDrag();renderStamp=stamp;tabs.replaceChildren();
-    for(const f of [{id:'',name:'Все чаты'},...state.folders]) {
+    for(const f of [{id:'',name:'Все чаты'},{id:unreadID,name:'Непрочитанное',icon:'unread'},...state.folders]) {
       const button=tile(f.name,f.id?f.icon:'chats',()=>select(f.id));button.title=f.name;
       if(f.id){const badge=create('span','bb-foldercount');badge.hidden=true;badge.setAttribute('aria-hidden','true');button.querySelector('.bb-foldericon').append(badge);}
       button.dataset.folderId=f.id;
       button.setAttribute('aria-pressed',String(f.id===state.active));
-      if(f.id) {bindDrag(button,f.id);button.addEventListener('contextmenu',event=>{event.preventDefault();openEditor(f.id);});}
+      if(f.id && f.id!==unreadID) {bindDrag(button,f.id);button.addEventListener('contextmenu',event=>{event.preventDefault();openEditor(f.id);});}
       tabs.append(button);
       if((focused || tabFocus===f.id) && f.id===state.active) {if(focused) button.focus({preventScroll:true});button.scrollIntoView({block:'nearest',inline:'nearest'});}
     }
@@ -338,8 +349,9 @@
 
 
   function syncUnread() {
-    if(!uid || !state.folders.length || composer.account(window)!==uid) return;
-    const counts=unreadCounts(uid,state.folders,rows);
+    if(!uid || composer.account(window)!==uid) return null;
+    const snapshot=unreadSnapshot(uid,state.folders,rows);
+    const counts=snapshot.totals;
     [...tabs.children].forEach(button=>{
       const badge=button.querySelector('.bb-foldercount');
       if(!badge) return;
@@ -351,6 +363,7 @@
       const label=value ? name+', непрочитанных: '+value : name;
       if(button.getAttribute('aria-label')!==label) button.setAttribute('aria-label',label);
     });
+    return snapshot;
   }
 
   function model() {
@@ -385,8 +398,10 @@
     if(control.isConnected) control.textContent='Открой этот чат через поиск Битрикса';
   }
 
-  function applyRows() {
-    const folder=state.folders.find(f=>f.id===state.active);
+  function applyRows(snapshot) {
+    const smart=state.active===unreadID;
+    if(smart && snapshot) for(const [id,title] of snapshot.titles) available.set(id,title);
+    const folder=smart?{id:unreadID,chats:snapshot?.ids ?? []}:state.folders.find(f=>f.id===state.active);
     const members=folder ? new Set(folder.chats) : null;
     const searchPanel=root?.querySelector(search);
     const searching=searchPanel?.getClientRects().length>0;
@@ -400,7 +415,7 @@
     const stamp=JSON.stringify([uid,folder?.id,searching,folder?.chats.length,missing.map(id=>[id,available.get(id)])]);
     if(stamp!==extrasStamp) {
       extrasStamp=stamp;extras.replaceChildren();
-      if(folder && !searching && !folder.chats.length) extras.append(create('p','','В папке пока нет чатов.'));
+      if(folder && !searching && !folder.chats.length) extras.append(create('p','',smart?'Нет непрочитанных сообщений.':'В папке пока нет чатов.'));
       if(folder && !searching && missing.length) {
         if(!rows.some(row=>members.has(row.id))) extras.append(create('p','','Чаты из папки'));
         for(const id of missing) {
@@ -444,7 +459,7 @@
     if(!list) return;
     rows=readRows(list);
     if(uid && (state.active || editor?.open)) model();
-    renderBar();applyRows();syncUnread();
+    renderBar();applyRows(syncUnread());
   }
   function queue(){if(!pending) pending=requestAnimationFrame(refresh);}
   function openEditor(id) {
@@ -564,7 +579,10 @@
   setInterval(()=>{
     if(!enabled||document.hidden) return;
     if(composer.account(window)!==uid) queue();
-    else if(root?.isConnected && state.folders.length) syncUnread();
+    else if(root?.isConnected) {
+      const snapshot=syncUnread();
+      if(state.active===unreadID) applyRows(snapshot);
+    }
   },1200);
   refresh();
 })();

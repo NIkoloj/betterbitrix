@@ -81,6 +81,7 @@
     const rail=()=>sidebar.previousElementSibling;
     const tabs=()=>rail()?.querySelector('.bb-foldertabs');
     const all=()=>btn(tabs(),'Все чаты');
+    const smart=()=>btn(tabs(),'Непрочитанное');
     const first=()=>btn(tabs(),'Работа');
     const extra=()=>sidebar.querySelector('.bb-folderextras');
     const selectBox=(modal,name)=>Array.from(modal.querySelectorAll('.bb-folderpick label')).find(l=>l.textContent===name)?.querySelector('input');
@@ -146,6 +147,26 @@
     window.localStorage.removeItem('b24-eight-hours-v1:chatFoldersEnabled');
     window.dispatchEvent(new StorageEvent('storage',{key:'b24-eight-hours-v1:chatFoldersEnabled'}));
     await waitFor(()=>preference.checked&&first()&&!visible(row2),'default restores the rail and saved selection');
+
+    check(smart()===tabs().children[1]&&!smart().draggable,'Unread is a permanent, non-draggable tab');
+    openLine.counter=4;nativeCount.textContent='2';
+    smart().click();
+    check(smart().getAttribute('aria-pressed')==='true'&&visible(row1)&&!visible(row2)&&!visible(row3)&&
+      btn(extra(),'Открытая линия')&&smart().querySelector('.bb-foldercount').textContent==='4',
+      'Unread includes muted and non-rendered chats but badge excludes muted messages');
+    check(JSON.parse(localStorage.getItem('betterbitrix:chat-folders:v1:72')).folders.every(f=>f.id!=='@unread'),
+      'the smart tab is not stored as editable user data');
+    nativeCount.textContent='0';
+    await waitFor(()=>!visible(row1)&&row1.isConnected,'a read chat disappears from Unread without being deleted');
+    openLine.counter=0;
+    await waitFor(()=>extra().textContent.includes('Нет непрочитанных сообщений')&&smart().querySelector('.bb-foldercount').hidden,
+      'model-only chat disappears after read and the empty tab stays available');
+    nativeCount.textContent='2';
+    await waitFor(()=>visible(row1),'new unread messages bring the native chat back automatically');
+    check(smart().querySelector('.bb-foldercount').hidden,'a muted-only Unread view has no badge');
+    all().click();
+    check(visible(row1)&&visible(row2)&&visible(row3),'All chats remains complete after using the smart tab');
+    first().click();
     openLine.counter=0;nativeCount.textContent='99+';
     await waitFor(()=>countBadge()?.hidden,'restore original muted fixture without showing a count');
     row1.click();
@@ -190,7 +211,7 @@
     await waitFor(()=>btn(tabs(),'Вторая')&&!visible(row2),'saved active folder reloads on account re-entry');
     rail().querySelector('.bb-folderset').click();
     modal=manager();btn(modal,'↑ Выше').click();
-    check(tabs().querySelectorAll('button')[1].querySelector('.bb-folderlabel').textContent==='Вторая','folders can be reordered without changing their chats');
+    check(tabs().querySelectorAll('button')[2].querySelector('.bb-folderlabel').textContent==='Вторая','folders can be reordered without changing their chats');
 
     btn(modal,'Закрыть').click();
     await waitFor(()=>!manager(),'folder order editor closes');
@@ -200,12 +221,12 @@
     const teamBottom=()=>team.getBoundingClientRect().bottom-2;
     drag(second,'dragstart',0,dt);
     drag(all(),'drop',0,dt);
-    check(tabs().children[0]===all()&&tabs().children[1]===second,'dropping on All chats does not move it or the folder');
+    check(tabs().children[0]===all()&&tabs().children[2]===second && tabs().children[1]===smart(),'dropping on All chats does not move it or the folder');
     drag(second,'dragstart',0,dt);
     drag(team,'dragover',teamBottom(),dt);
     check(team.classList.contains('bb-folderdrop-after'),'dragging highlights the insertion edge');
     drag(team,'drop',teamBottom(),dt);
-    await waitFor(()=>btn(tabs(),'Вторая')===tabs().children[2],'drop reorders custom folders');
+    await waitFor(()=>btn(tabs(),'Вторая')===tabs().children[3],'drop reorders custom folders');
     const sorted=JSON.parse(localStorage.getItem('betterbitrix:chat-folders:v1:72'));
     check(sorted.folders[0].name==='Команда'&&sorted.folders[0].icon==='team'&&sorted.active===sorted.folders[1].id,
       'dragging persists order, keeps icon and does not change the active folder');
