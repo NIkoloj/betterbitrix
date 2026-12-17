@@ -92,6 +92,17 @@
     await waitFor(()=>all()&&rail().querySelector('.bb-folderadd'),'folder navigation');
     check(visible(row1)&&visible(row2)&&visible(row3),'All chats preserves native rows');
     const railRect=rail().getBoundingClientRect(), sidebarRect=sidebar.getBoundingClientRect();
+    await waitFor(()=>{
+      const calendar=document.querySelector('[data-betterbitrix-calendar]');
+      if(!calendar) return false;
+      const inset=parseFloat(calendar.style.getPropertyValue('--bb-calendar-start'));
+      const css=getComputedStyle(calendar);
+      return inset>0 && Math.abs(parseFloat(css.marginInlineStart)-Math.max(0,inset-24))<1 &&
+        calendar.getBoundingClientRect().left>=0 && css.backgroundColor==='rgba(0, 0, 0, 0)' && css.borderLeftWidth==='0px';
+    },'calendar sits further left with no tile or outline at rest');
+    const portalMenu=document.querySelector('#native-portal-menu');
+    check(getComputedStyle(portalMenu).display==='none' && portalMenu.getClientRects().length===0 &&
+      railRect.width>0 && sidebarRect.width>0, 'hidden portal menu does not hide folders or native chat navigation');
     check(rail().matches('nav.bb-folderbar')&&railRect.width===70&&Math.abs(railRect.right-sidebarRect.left)<1&&
       Math.abs(railRect.height-sidebarRect.height)<1,'folder rail is a full-height sibling on the left of the native chat list');
     rail().querySelector('.bb-folderadd').click();
@@ -545,6 +556,8 @@
     const key = name => grip.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, composed: true }));
     const reloadKey = 'bb-header-position-test';
     const clean = timer.querySelector('#cleanChatHeader');
+    const sidebarPreference = timer.querySelector('#showPortalSidebar');
+    const cal = () => document.querySelector('[data-betterbitrix-calendar]');
     const hiddenFromHeader = ['chat-menu_chat','chat-menu_more_button','air-header-search','native-workday'];
     const nativeTrack = document.getElementById('native-track');
     const trackBackground = () => getComputedStyle(nativeTrack).backgroundColor;
@@ -572,6 +585,8 @@
     const compactBadge = compactRow.querySelector('.bx-im-list-recent-item__counter_number');
     const visible = node => node.getClientRects().length > 0;
     if (!sessionStorage.getItem(reloadKey)) {
+      check(!displayed('native-portal-menu') && compactWorkarea.getBoundingClientRect().left === document.getElementById('portal-layout').getBoundingClientRect().left,
+        'portal navigation takes no space in the messenger');
       check(compactWidth() === 310 && compactToggle.getAttribute('aria-pressed') === 'false',
         'the full native chat list stays open by default');
       compactToggle.click();
@@ -640,17 +655,42 @@
       check(!settingsPane.hidden && clean.getClientRects().length > 0, 'clean header can be undone from visible settings');
       clean.click();
       check(!clean.checked && hiddenFromHeader.every(displayed) && !timerHost.hasAttribute('data-betterbitrix-native-header') &&
-        JSON.parse(localStorage.getItem(timerPrefix + 'cleanChatHeader')) === false && trackBackground() === 'rgb(44, 44, 44)',
+        JSON.parse(localStorage.getItem(timerPrefix + 'cleanChatHeader')) === false && !displayed('native-portal-menu') && trackBackground() === 'rgb(44, 44, 44)',
         'turning clean header off restores all native controls immediately');
       clean.click();
       settings.click();
+      check(!sidebarPreference.checked && !displayed('native-portal-menu'), 'portal menu is hidden by default in chat');
+      settings.click();
+      sidebarPreference.click();
+      check(sidebarPreference.checked && displayed('native-portal-menu') &&
+        JSON.parse(localStorage.getItem(timerPrefix + 'showPortalSidebar')) === true, 'settings restore the native menu and persist the choice');
+      sidebarPreference.click();
+      check(!sidebarPreference.checked && !displayed('native-portal-menu'), 'turning the setting off hides the menu immediately');
+      settings.click();
+      await waitFor(cal, 'native calendar shortcut');
+      check(cal().parentElement.id === 'header' && cal().parentElement.firstElementChild === cal() &&
+        cal().pathname === '/company/personal/user/72/calendar/' && cal().querySelector('span').hidden,
+        'calendar shortcut is on the left and opens the active account calendar, without a zero badge');
+      const nativeCalendarCount = document.getElementById('menu-counter-calendar');
+      nativeCalendarCount.dataset.value = '7';
+      await waitFor(() => cal().querySelector('span').textContent === '7', 'live native calendar count');
+      check(!cal().querySelector('span').hidden && cal().ariaLabel.includes('7'), 'calendar count is visible and accessible');
+      nativeCalendarCount.dataset.value = '103';
+      await waitFor(() => cal().querySelector('span').textContent === '99+', 'calendar badge clamps large counts');
+      nativeCalendarCount.dataset.value = '0';
+      await waitFor(() => cal().querySelector('span').hidden, 'calendar badge clears when notifications are read');
       const fakeOtherMenu = document.querySelector('#chat-menu');
       fakeOtherMenu.id = 'other-portal-menu';
       await waitFor(()=>!timerHost.hasAttribute('data-betterbitrix-native-header'),'navigate to a non-chat header');
       check(displayed('air-header-search') && displayed('native-track') && displayed('chat-menu_more_button') && !shortcut(),
         'non-chat header keeps its search, overflow menu and native tracker');
+      check(displayed('native-portal-menu') && !cal(), 'the native sidebar returns outside the messenger without a duplicate calendar');
       fakeOtherMenu.id = 'chat-menu';
       await waitFor(()=>timerHost.hasAttribute('data-betterbitrix-native-header') && atNativeHeight(),'return to the chat header');
+      const replacementPortalMenu = document.getElementById('native-portal-menu').cloneNode(true);
+      document.getElementById('native-portal-menu').replaceWith(replacementPortalMenu);
+      check(!displayed('native-portal-menu'), 'the sidebar stays hidden after the native portal redraws it');
+
       check(Math.abs(center() - innerWidth/2) < 1, 'timer starts centered if there is no saved position');
       // Synthetic pointer events do not register an active pointer in Chromium.
       grip.setPointerCapture = () => {};
@@ -1293,7 +1333,9 @@
     px('pointerdown', edgeX, edgeY);
     px('pointermove', -innerWidth, edgeY);
     px('pointerup', -innerWidth, edgeY);
-    check(barBounds().left >= 7 && barBounds().left < 10, 'drag clamps to the left viewport edge');
+    const calendarRight = cal().getBoundingClientRect().right;
+    check(barBounds().left >= calendarRight + 7 && barBounds().left < calendarRight + 10,
+      'dragging to the left cannot cover the calendar');
     settings.click();
     check(details.getBoundingClientRect().left >= 7 && details.getBoundingClientRect().right <= innerWidth - 7,
       'settings stay fully inside the viewport when the timer is at the edge');

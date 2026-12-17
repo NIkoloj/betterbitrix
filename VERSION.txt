@@ -1,5 +1,5 @@
 BetterBitrix userscript
-Version: 2.9.0
+Version: 2.9.1
 
 Included:
 - optional vertical chat folders with drag sorting, icon presets, an unmuted-only Unread view and local per-account storage;

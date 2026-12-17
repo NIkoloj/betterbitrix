@@ -1638,9 +1638,11 @@
   else document.addEventListener('DOMContentLoaded',applyChatTheme,{once:true});
 
   const cleanChatHeaderKey='cleanChatHeader';
+  const showPortalSidebarKey='showPortalSidebar';
   const chatFoldersEnabledKey='chatFoldersEnabled';
   const chatFoldersSettingEvent='betterbitrix:chat-folders-setting';
-  const chatHeaderSelector='.app__header .air-header#header:has(#chat-menu)';
+  const portalHeaderSelector='.app__header .air-header#header';
+  const chatHeaderSelector=portalHeaderSelector+':has(#chat-menu)';
   const nativeTrackPath='/marketplace/app/80/';
   const nativeTrackURL=ORIGIN+nativeTrackPath;
   const nativeTrackSelector=`:is(.air-header__track-tasks-button,a[href="${nativeTrackPath}"],a[href="${nativeTrackURL}"])`;
@@ -1651,10 +1653,28 @@
     const cleanHeader='html[data-betterbitrix-clean-chat-header] '+chatHeaderSelector;
     const track=cleanHeader+` :is(${nativeTrackSelector},${trackShortcutSelector})`;
     style.textContent=`
+      /* Hide the portal navigation only in the messenger, not the native conversation list or our folders. */
+      html:not([data-betterbitrix-show-portal-sidebar]) body:has(${portalHeaderSelector} #chat-menu) .app__left-menu.js-app__left-menu {
+        display:none!important;
+      }
       /* Hide only the call launcher and its dedicated pulse wrapper, independent of the palette and clean-header setting. */
       .bx-call-chat-header-call-button__container,
       .bx-call-pulse-animation__container:has(> .bx-call-chat-header-call-button__container) {
         display:none!important;
+      }
+      ${chatHeaderSelector} > [data-betterbitrix-calendar] {
+        box-sizing:border-box;position:relative;flex:0 0 38px;
+        inline-size:38px;block-size:38px;margin-inline:max(0px,calc(var(--bb-calendar-start,16px) - 24px)) 8px;
+        align-self:center;display:grid;place-items:center;border:0;background:transparent;
+        color:var(--bb-chat-text,#394c61);text-decoration:none;
+      }
+      ${chatHeaderSelector} > [data-betterbitrix-calendar]:hover {color:var(--bb-chat-link,#186ba8)}
+      ${chatHeaderSelector} > [data-betterbitrix-calendar]:focus-visible {outline:2px solid var(--bb-chat-link,#186ba8);outline-offset:2px}
+      [data-betterbitrix-calendar] svg {width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+      [data-betterbitrix-calendar] > span:not([hidden]) {
+        position:absolute;inset-block-start:-3px;inset-inline-end:-6px;box-sizing:border-box;
+        min-inline-size:17px;padding:0 4px;border-radius:9px;background:#c33250;color:#fff;
+        font:700 10px/17px system-ui,sans-serif;text-align:center;
       }
       ${cleanHeader} :is(
         #chat-menu #chat-menu_chat,.main-buttons-box:has(> #chat-menu) > #chat-menu_more_button,
@@ -1898,6 +1918,7 @@
         <label class="checkbox-label"><input id="cleanChatHeader" type="checkbox">Упрощённая шапка чатов</label>
         <div class="hint">Скрывает «Чаты», «Ещё», поиск и штатный трекер только в верхней шапке мессенджера.</div>
         <label class="checkbox-label"><input id="chatFoldersEnabled" type="checkbox">Папки чатов</label>
+        <label class="checkbox-label"><input id="showPortalSidebar" type="checkbox">Показывать боковое меню Битрикса</label>
         <div class="hint">Показывать боковую панель папок. Если выключить, папки сохранятся, а список вернётся к обычному виду.</div>
         <label class="checkbox-label"><input id="showAllMeetings" type="checkbox">Показывать все сегодняшние звонки</label><div class="hint">Показывает все события календаря на сегодня. События без ссылки Zoom или Teams нельзя открыть.</div>
         <label class="field-label" for="dailyUrl">Ссылка на дейлик</label><input id="dailyUrl" type="url" inputmode="url" placeholder="https://…zoom.us/j/…" aria-label="Ссылка на дейлик Zoom или Teams"><div class="hint">Сохраняется только в этом браузере. После вставки нажми Enter или кликни вне поля.</div>
@@ -1908,6 +1929,16 @@
     document.body.appendChild(host);
     ui=Object.fromEntries([...shadow.querySelectorAll('[id]')].map(el=>[el.id,el]));
     ui.syncCompactChatList=mountCompactChatList();
+    const applySidebarPreference=enabled=>{
+      ui.showPortalSidebar.checked=enabled;
+      document.documentElement.toggleAttribute('data-betterbitrix-show-portal-sidebar',enabled);
+    };
+    applySidebarPreference(read(showPortalSidebarKey)===true);
+    ui.showPortalSidebar.onchange=()=>{
+      const enabled=ui.showPortalSidebar.checked;
+      try{localStorage.setItem(PREFIX+showPortalSidebarKey,JSON.stringify(enabled));}catch{/* current tab still works */}
+      applySidebarPreference(enabled);
+    };
     const syncFolderPreference=()=>{ui.chatFoldersEnabled.checked=read(chatFoldersEnabledKey)!==false;};
     syncFolderPreference();
     ui.chatFoldersEnabled.onchange=()=>{
@@ -1930,8 +1961,52 @@
       const min=Math.min(window.innerWidth/2,gutter+width/2);
       return Math.min(window.innerWidth-min,Math.max(min,x));
     };
+    const calendar=document.createElement('a');
+    calendar.setAttribute('data-betterbitrix-calendar','');
+    calendar.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2m-8 3h2"/></svg><span hidden aria-hidden="true"></span>';
+    const calendarBadge=calendar.lastElementChild;
+    const syncCalendar=header=>{
+      const item=header && document.querySelector('.app__left-menu :is(#bx_left_menu_menu_calendar,[data-id="menu_calendar"])');
+      const href=item?.querySelector('a.menu-item-link[href]')?.getAttribute('href');
+      let destination=null;
+      try {
+        const url=href && new URL(href,location.href);
+        if(url?.origin===location.origin && /^\/(?:company\/personal\/user\/\d+\/)?calendar\/?$/i.test(url.pathname)) destination=url.href;
+      } catch {/* ignore a malformed native link */}
+      if(!destination) {
+        if(!calendar.isConnected) return false;
+        calendar.remove();
+        return true;
+      }
+      if(calendar.href!==destination) calendar.href=destination;
+      const counter=item.querySelector('#menu-counter-calendar, .menu-item-index-wrap .ui-counter');
+      const value=counter?.querySelector('.ui-counter__value')?.textContent?.trim();
+      const data=counter?.getAttribute('data-value')?.trim();
+      const count=Math.max(...[data,value].map(v=>/^\d+\+?$/.test(v ?? '')?parseInt(v,10)+(v.endsWith('+')?1:0):0));
+      const badge=count>99?'99+':count>0?String(count):'';
+      if(calendarBadge.textContent!==badge) calendarBadge.textContent=badge;
+      calendarBadge.hidden=!badge;
+      const label=badge?`Календарь: уведомления (${badge})`:'Календарь';
+      if(calendar.title!==label) {
+        calendar.title=label;
+        calendar.setAttribute('aria-label',label);
+      }
+      const mounted=calendar.parentElement!==header;
+      if(mounted) header.prepend(calendar);
+      const rail=!ui.showPortalSidebar.checked && document.querySelector('.bx-im-messenger__layout_content > .bb-folderbar:not([hidden])');
+      const bounds=rail ? rail.getBoundingClientRect() : null;
+      const align=bounds?.width>0 ? Math.max(0,Math.round(bounds.left+(bounds.width-38)/2-header.getBoundingClientRect().left))+'px' : '';
+      const shifted=calendar.style.getPropertyValue('--bb-calendar-start')!==align;
+      if(shifted) {
+        if(align) calendar.style.setProperty('--bb-calendar-start',align);
+        else calendar.style.removeProperty('--bb-calendar-start');
+      }
+      return mounted || shifted;
+    };
     const clampPanelCenter=(x,width)=>{
-      const center=clampCenter(x,width);
+      const calendarRight=calendar.isConnected ? calendar.getBoundingClientRect().right : 0;
+      const left=Math.min(window.innerWidth-width/2-gutter,calendarRight+gutter+width/2);
+      const center=Math.max(clampCenter(x,width),left);
       if(!nativeHeader) return center;
       const rightControls=nativeHeader.querySelectorAll('.air-header__user-profile,'+nativeTrackSelector+','+trackShortcutSelector);
       let stop=window.innerWidth;
@@ -1940,7 +2015,7 @@
         if(rect.width>0 && rect.height>0) stop=Math.min(stop,rect.left);
       }
       const max=stop-gutter-width/2;
-      return max>=gutter+width/2 ? Math.min(center,max) : center;
+      return max>=left ? Math.min(center,max) : center;
     };
     const position=()=>{
       const center=clampPanelCenter(headerX*window.innerWidth,host.offsetWidth);
@@ -1980,10 +2055,12 @@
       return true;
     };
     ui.syncCleanChatHeader=()=>{
-      const next=cleanChatHeader ? findNativeChatHeader() : null;
+      const header=findNativeChatHeader();
+      const next=cleanChatHeader ? header : null;
+      const calendarChanged=syncCalendar(header);
       const shortcutChanged=syncTrackShortcut(next);
       if(next===nativeHeader) {
-        if(shortcutChanged) position();
+        if(shortcutChanged || calendarChanged) position();
         return;
       }
       nativeHeader=next;
@@ -2054,6 +2131,7 @@
       if(event.key===PREFIX+'layout' && !drag) {headerX=readHeaderX();position();}
       if(event.key===PREFIX+cleanChatHeaderKey || event.key===null) {cleanChatHeader=read(cleanChatHeaderKey)!==false;applyCleanHeader();}
       if(event.key===PREFIX+chatFoldersEnabledKey || event.key===null) syncFolderPreference();
+      if(event.key===PREFIX+showPortalSidebarKey || event.key===null) applySidebarPreference(read(showPortalSidebarKey)===true);
 
     });
     position();
