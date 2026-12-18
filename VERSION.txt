@@ -1,7 +1,9 @@
 BetterBitrix userscript
-Version: 2.9.1
+Version: 2.9.2
 
 Included:
+- native chat search in the folder manager, latest-message previews for chats outside the recent list, and a redesigned two-column folder manager;
+- clean chat header hides all native chat navigation tabs, including newly enabled tabs;
 - optional vertical chat folders with drag sorting, icon presets, an unmuted-only Unread view and local per-account storage;
 - native full-screen navigation for inline Disk images from the same chat message;
 - up to 12 recently sent KLIPY GIFs, shared between both pickers and saved locally per portal account;

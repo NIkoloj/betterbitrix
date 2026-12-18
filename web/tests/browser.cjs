@@ -10,6 +10,8 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
 const executable = process.argv[2] || (process.platform === 'win32'
   ? path.join(process.env['ProgramFiles(x86)'] ?? 'C:/Program Files (x86)', 'Microsoft/Edge/Application/msedge.exe')
   : 'chromium');
+// Optional local full Vue browser build for a real template-compiler regression.
+const vueFixturePath = process.env.BB_TEST_VUE;
 const files = new Map([
   ['/', ['../../index.html', 'text/html']],
   ['/fixture-before.js', ['fixture-before.js', 'text/javascript']],
@@ -19,7 +21,7 @@ const files = new Map([
 const pause = delay => new Promise(resolve => setTimeout(resolve, delay));
 
 async function until(read, name) {
-  for (let attempt = 0; attempt < 160; attempt++) {
+  for (let attempt = 0; attempt < Math.max(160,Number(process.env.BB_BROWSER_ATTEMPTS)||160); attempt++) {
     const result = await read().catch(() => undefined);
     if (result) return result;
     await pause(100);
@@ -63,7 +65,7 @@ async function main() {
   const portable = await fs.readFile(path.join(__dirname, '../../windows/extension/runtime.js'), 'utf8');
   const fixture = await fs.readFile(path.join(__dirname, 'fixture.html'), 'utf8');
   const html = fixture.replace('<meta charset="utf-8">',
-    '<meta charset="utf-8"><script src="/gm-fixture.js"></script><script src="/BetterBitrix.user.js"></script><script src="/portable-runtime.js"></script>');
+    '<meta charset="utf-8">'+(vueFixturePath?'<script src="/fixture-vue.js"></script>':'')+'<script src="/gm-fixture.js"></script><script src="/BetterBitrix.user.js"></script><script src="/portable-runtime.js"></script>');
   const temp = await fs.realpath(os.tmpdir());
   const sandbox = await fs.mkdtemp(path.join(temp, 'betterbitrix-browser-'));
   const profile = path.join(sandbox, 'profile');
@@ -77,6 +79,8 @@ async function main() {
       response.writeHead(200, { 'Content-Type':'text/html; charset=utf-8' }).end(await fs.readFile(path.join(__dirname,'poll-result.fixture.html')));
     } else if (['/bitrix/components/bitrix/voting.im.edit/slider.php','/other-slider'].includes(url.pathname)) {
       response.writeHead(200, { 'Content-Type':'text/html; charset=utf-8' }).end(await fs.readFile(path.join(__dirname,'poll-slider.fixture.html')));
+    } else if (url.pathname === '/fixture-vue.js' && vueFixturePath) {
+      response.writeHead(200, {'Content-Type':'text/javascript; charset=utf-8'}).end(await fs.readFile(vueFixturePath));
     } else if (url.pathname === '/gm-fixture.js') {
       response.writeHead(200, {'Content-Type':'text/javascript; charset=utf-8'}).end('window.fixtureGifRoots=new WeakMap();const nativeAttach=Element.prototype.attachShadow;Element.prototype.attachShadow=function(options){const root=nativeAttach.call(this,options);if(this.matches("[data-betterbitrix-gif],[data-betterbitrix-editor-gif]"))window.fixtureGifRoots.set(this,root);return root;};window.unsafeWindow=window;window.GM_getValue=(key,fallback)=>fallback;window.GM_setValue=()=>{};window.GM_deleteValue=()=>{};window.GM_xmlhttpRequest=()=>{throw Error("unexpected network in regression")};');
     } else if (['/BetterBitrix.user.js', '/portable-runtime.js'].includes(url.pathname)) {
